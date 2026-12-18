@@ -113,6 +113,7 @@ typedef struct {
     /* 1 回の遊びの成績 */
     RecStats rs;
     int boss_kills;     /* この遊びで倒した旗艦 */
+    int story_id, story_pend, story_t, sec_cleared, story_boss_seen;   /* 通信の断片: いま出ているもの、出す予定のもの、表示の時間、制圧した宙域の数 */
     int ch_kind, ch_val, ch_state, ch_turn0, ch_hull0, ch_shield0, ch_pha, ch_en0;   /* 戦闘の挑戦: 種類、しきい値、状態、開始時の値 */
     int bonus_done, bonus_total;                                          /* この遊びで成功した挑戦、出た挑戦 */
     int wrecks, saved, bases_lost, refills, min_hull, boss_t, score, rank, medals, new_best;
@@ -144,6 +145,7 @@ const char *game_music(const Game *g);      /* いま流す曲の名前(なけ�
 int game_shield_cap(const Game *g);        /* いまの宙域でシールドを張れる上限 */
 const char *game_feature_name(int feat);
 int game_bonus_pts(void);
+const char *game_story_text(int id);        /* 通信の断片('|' で行を分ける。先頭の行が見出し) */
 int game_start_days(const Game *g);       /* 難易度を含めた期限 */
 const char *game_level_name(int lvl);
 const char *game_rank_name(int rank);     /* 0=C 1=B 2=A 3=S */

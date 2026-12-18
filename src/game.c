@@ -377,6 +377,34 @@ static void spawn_raider(Game *g) {
     }
 }
 
+/* ---------- 通信の断片(物語) ----------
+   敵の艦隊は、侵略者ではなく、帰る場所を探していた。制圧のたびに、傍受した記録が少しずつ明かす。 */
+enum { SY_NONE, SY_LOG1, SY_LOG2, SY_LOG3, SY_LOG4, SY_LOG5, SY_LOG6, SY_BASE1, SY_BASE2, SY_BOSS, SY_COUNT };
+const char *game_story_text(int id) {
+    static const char *const T[SY_COUNT] = {
+        "",
+        "INTERCEPTED: RAIDER LOG 114|ONE PATROL SHIP IS HUNTING US.|THE FLAGSHIP SAYS: KEEP MOVING.",
+        "INTERCEPTED: RAIDER LOG 131|WE LOST A SQUADRON TO THAT PATROL.|THE WARBIRD ORDERS THE FLEET TO SPLIT.",
+        "INTERCEPTED: RAIDER LOG 147|THE STARBASES FEED THE PATROL.|BURN THEM AND IT STARVES.",
+        "INTERCEPTED: RAIDER LOG 162|THE NEBULAE HIDE US, BUT NOT FOREVER.|THE PATROL KNOWS HOW TO LOOK.",
+        "INTERCEPTED: RAIDER LOG 170|ONLY THE WARBIRD STILL BELIEVES WE WIN.|THE REST OF US WANT TO GO HOME.",
+        "INTERCEPTED: RAIDER LOG 188|OUR HOME STAR IS GONE. WE CAME HERE|FOR FUEL, NOT FOR CONQUEST.",
+        "STARBASE: THANK YOU, PATROL.|THE SIEGE IS BROKEN. WE RESTOCKED|THE SHELVES AND LOADED TORPEDOES.",
+        "STARBASE: THE RAIDERS WENT QUIET.|THEY HAD NO SUPPLIES EITHER.|THEY WERE NEVER BUILT FOR WAR.",
+        "FLAGSHIP: THE LAST CALL OF THE WARBIRD|WE ONLY WANTED A NEW HOME.|NOBODY ANSWERED OUR HAILS.",
+    };
+    return id > 0 && id < SY_COUNT ? T[id] : "";
+}
+static const char *epilogue(const Game *g) {
+    static const char *const E[4] = {
+        "THE RAIDERS ARE GONE. THE COST WAS HIGH.",
+        "THE GALAXY IS QUIET AGAIN.",
+        "THE PATROL IS HONORED ACROSS THE GALAXY.",
+        "A LEGEND. EVEN THE RAIDERS WOULD SALUTE.",
+    };
+    return E[g->rank < 0 ? 0 : g->rank > 3 ? 3 : g->rank];
+}
+
 /* ---------- 戦闘の挑戦(ボーナス) ---------- */
 /* 宙域ごとに 1 つ。銀河の番号と宙域で決まるので、やり直しても同じ */
 static void challenge_setup(Game *g, int idx) {
@@ -702,7 +730,7 @@ void game_new(Game *g) {
     g->days = game_start_days(g); g->energy = MAX_ENERGY; g->hull = 100; g->shield = 100; g->torps = 6;
     g->cx = g->gx; g->cy = g->gy; g->cur = start;
     g->kills = 0;
-    g->wrecks = g->saved = g->bases_lost = g->refills = g->boss_kills = 0; g->bonus_done = g->bonus_total = 0; g->ch_state = CS_OFF; g->min_hull = 100; g->boss_t = 0;
+    g->wrecks = g->saved = g->bases_lost = g->refills = g->boss_kills = 0; g->bonus_done = g->bonus_total = 0; g->ch_state = CS_OFF; g->story_id = g->story_pend = g->story_t = g->sec_cleared = g->story_boss_seen = 0; g->min_hull = 100; g->boss_t = 0;
     g->score = g->rank = g->medals = g->new_best = 0;
     g->toast_t = 0; g->upg = 0; g->ref_sel = 0;
     g->rng = run_rng * 1664525u + 1013904223u;   /* 以後の戦闘やイベントは、遊びごとに変わる */
@@ -1052,6 +1080,13 @@ static void battle_tick(Game *g, const Input *in) {
         if (!g->clear_said) {
             g->clear_said = 1;
             challenge_finish(g);
+            if (!g->tut) {   /* 傍受した通信を、地図に戻ったときに出す */
+                g->sec_cleared++;
+                int was_siege = g->gal_siege[g->cur];
+                if (g->boss_kills > g->story_boss_seen) { g->story_boss_seen = g->boss_kills; g->story_pend = SY_BOSS; }
+                else if (was_siege) g->story_pend = g->saved % 2 == 0 ? SY_BASE2 : SY_BASE1;
+                else if (g->sec_cleared <= 6) g->story_pend = SY_LOG1 + g->sec_cleared - 1;
+            }
             if (g->gal_siege[g->cur]) {   /* 包囲を解いた: 基地が礼をする */
                 g->gal_siege[g->cur] = 0; g->saved++;
                 if (g->gal_stock[g->cur] < game_tune.stock_max) g->gal_stock[g->cur]++;
@@ -1261,6 +1296,8 @@ static void ai_think(Game *g, Input *ai) {
         int want = ai_refit_pick(g);
         if (g->ref_sel != want) { ai->pressed |= IN_DOWN; g->ai_wait = 15; }
         else { ai->pressed |= IN_OK; g->ai_wait = 60; }
+    } else if (g->state == ST_MAP && g->story_id > 0) {
+        ai->pressed |= IN_OK; g->ai_wait = 20;
     } else if (g->state == ST_MAP && ai_wants_refit(g)) {
         ai->text[0] = 'U'; ai->ntext = 1; g->ai_wait = 40;
     } else if (g->state == ST_MAP) {
@@ -1351,6 +1388,10 @@ static void update_core(Game *g, const Input *in) {
     case ST_MAP:
         g->tick++;
         if (g->msg_t > 0) g->msg_t--;
+        if (g->story_id > 0) {   /* 通信は、どれかのキーか、一定時間で閉じる */
+            if (++g->story_t > 600 || in->pressed || in->ntext) { g->story_id = 0; g->story_t = 0; }
+            break;
+        }
         if (in->pressed & (IN_ESC | IN_K6)) { g->prev_state = ST_MAP; g->state = ST_PAUSE; break; }
         int ox = g->cx, oy = g->cy;
         if ((in->pressed & IN_LEFT) && g->cx > 0) g->cx--;
@@ -1479,6 +1520,11 @@ void game_update(Game *g, const Input *in) {
     int before = g->state;
     update_core(g, &local);
     if (g->toast_t > 0) g->toast_t--;
+    if (g->state == ST_MAP && g->story_pend > 0 && g->story_id == 0 && !g->tut) {   /* 地図に戻ったら、通信を出す */
+        g->story_id = g->story_pend; g->story_pend = 0; g->story_t = 0;
+        sfx(g, SFX_SCAN);
+        if (g->autop) g->ai_wait = 100;   /* 自動のときも、読める間を置く */
+    }
     if (g->state == ST_MAP || g->state == ST_PLAY) medal_update(g);
     /* 途中保存の合図: 銀河マップに戻ったら保存、勝ち負けが決まったら保存を消す */
     if (g->state == ST_MAP && before != ST_MAP && before != ST_PAUSE && before != ST_TITLE && !g->tut && !g->demo) g->ckpt = 1;
@@ -1986,7 +2032,8 @@ static void draw_result(const Game *g, Frame *f, int win) {
     gfx_frame_rect(f, 10, 4, 300, 162, win ? RGB(110, 210, 255) : RGB(220, 110, 100));
     if (win) {
         static const uint16_t RK[4] = {RGB(190, 190, 200), RGB(120, 200, 255), RGB(130, 255, 160), RGB(255, 230, 90)};
-        gfx_text_center(f, "GALAXY CLEAR", CX, 10, 2, RGB(255, 255, 255));
+        gfx_text_center(f, "GALAXY CLEAR", CX, 8, 2, RGB(255, 255, 255));
+        gfx_text_center(f, epilogue(g), CX, 25, 1, RGB(170, 190, 230));
         gfx_text(f, "RANK", 30, 34, 1, RGB(170, 190, 230));
         gfx_text(f, game_rank_name(g->rank), 30, 44, 4, RK[g->rank]);
         snprintf(b, sizeof b, "SCORE %d", g->score);
@@ -2022,6 +2069,7 @@ static void draw_result(const Game *g, Frame *f, int win) {
         else if (g->refills >= 4) { t1 = "REFILLS AND LONG WARPS EAT DAYS."; t2 = "USE TORPEDOES UP CLOSE TO END FIGHTS FAST."; }
         else if (g->bases_lost >= 1) { t1 = "A BASE FELL. FREE A BASE UNDER SIEGE FIRST."; t2 = "IT RESTOCKS THE BASE AND GIVES 2 TORPEDOES."; }
         else { t1 = "WARP STRAIGHT TO ENEMIES. DO NOT WANDER."; t2 = "PHA IS WEAK FAR AWAY. TORPEDOES HIT HARD."; }
+        gfx_text_center(f, "THE RAIDERS HOLD THE GALAXY. FOR NOW.", CX, 70, 1, RGB(170, 190, 230));
         gfx_text_center(f, "HINT", CX, 84, 1, RGB(255, 230, 90));
         gfx_text_center(f, t1, CX, 98, 1, RGB(215, 225, 245));
         gfx_text_center(f, t2, CX, 109, 1, RGB(215, 225, 245));
@@ -2243,6 +2291,12 @@ void game_render(const Game *g, Frame *f) {
         buttons(g, f);
     }
     if (g->state == ST_EVENT) draw_banner(f, EV_TEXT[g->ev_kind % 4], 20, 82, 280);
+    if (g->state == ST_MAP && g->story_id > 0) {   /* 傍受した通信 */
+        gfx_rect(f, 12, 58, 296, 74, RGB(4, 6, 16));   /* 後ろの地図の文字を隠す */
+        gfx_frame_rect(f, 12, 58, 296, 74, RGB(60, 90, 140));
+        draw_banner(f, game_story_text(g->story_id), 20, 66, 280);
+        if ((g->tick / 15) % 2 == 0) gfx_text_center(f, "PRESS ANY KEY", CX, 114, 1, RGB(255, 210, 120));
+    }
     if (g->tut && (under == ST_MAP || under == ST_PLAY)) {
         /* 地図の上に重ねるとカーソルを隠すので、地図では右のパネルに出す */
         if (under == ST_MAP) draw_banner(f, TUT_TEXT[g->tut], 152, 96, 166);

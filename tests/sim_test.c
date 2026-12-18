@@ -545,6 +545,54 @@ static int test_challenge(void) {
     return ok && a && b && c && d && e && f && f2 && h && pt;
 }
 
+static int test_story(void) {
+    static Game g;
+    int ok = 1;
+    /* 1 つ目の宙域を制圧して地図に戻ると、1 つ目の通信が出る。どれかのキーで閉じる */
+    ok &= ch_battle(&g, CH_QUICK, 10);
+    g.gal_n[(g.cur + 11) % (GN * GN)] = 2;                            /* 勝ちにならないよう、ほかにも敵を残す */
+    feed(&g, "PHA 25 1", IN_OK, 5);
+    feed(&g, "RET", IN_OK, 3);
+    int a = g.state == ST_MAP && g.story_id == 1 && strstr(game_story_text(g.story_id), "LOG 114") != NULL;
+    feed(&g, "", IN_OK, 0);
+    int b = g.story_id == 0;
+    /* 基地の包囲を解くと、基地からの通信 */
+    ok &= ch_battle(&g, CH_QUICK, 10);
+    g.gal_n[(g.cur + 11) % (GN * GN)] = 2;                            /* 勝ちにならないよう、ほかにも敵を残す */
+    g.gal_siege[g.cur] = 3;
+    feed(&g, "PHA 25 1", IN_OK, 5);
+    feed(&g, "RET", IN_OK, 3);
+    int c = g.story_id == 7 || g.story_id == 8;
+    /* 旗艦を倒したあとは、最後の通信 */
+    ok &= ch_battle(&g, CH_QUICK, 10);
+    g.gal_n[(g.cur + 11) % (GN * GN)] = 2;                            /* 勝ちにならないよう、ほかにも敵を残す */
+    g.boss_kills = 1;
+    feed(&g, "PHA 25 1", IN_OK, 5);
+    feed(&g, "RET", IN_OK, 3);
+    int d = g.story_id == 9;
+    /* 通信が出ている間は、地図の操作を受けつけない。時間でも閉じる */
+    int cx = g.cx;
+    feed(&g, "", IN_LEFT, 0);
+    int e = g.story_id == 0 && g.cx == cx;                            /* キーは通信を閉じるだけ */
+    g.story_id = 2; g.story_t = 0;
+    for (int i = 0; i < 700; i++) feed(&g, "", 0, 0);
+    int f = g.story_id == 0;
+    /* どの通信も、見出しと本文があり、1 行は 46 文字以内(バナーの幅) */
+    int len_ok = 1;
+    for (int id = 1; id <= 9; id++) {
+        const char *s = game_story_text(id);
+        int lines = 1, run = 0;
+        for (const char *p = s; ; p++) {
+            if (*p == '|' || *p == 0) { if (run > 46) len_ok = 0; run = 0; if (*p == 0) break; lines++; }
+            else run++;
+        }
+        if (lines != 3) len_ok = 0;
+    }
+    printf("story fragments: %s\n", ok && a && b && c && d && e && f && len_ok ? "ok" : "NG");
+    if (!(ok && a && b && c && d && e && f && len_ok)) printf("  ok%d a%d b%d c%d d%d e%d f%d len%d story=%d\n", ok, a, b, c, d, e, f, len_ok, g.story_id);
+    return ok && a && b && c && d && e && f && len_ok;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -600,5 +648,6 @@ int main(void) {
     int feat_ok = test_features();
     int medic_ok = test_medic();
     int chal_ok = test_challenge();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && feat_ok && medic_ok && chal_ok) ? 0 : 1;
+    int story_ok = test_story();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && feat_ok && medic_ok && chal_ok && story_ok) ? 0 : 1;
 }
