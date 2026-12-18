@@ -159,7 +159,7 @@ typedef struct {
     double days_left, min_hull, ships_lost, retreats, events, sieges_started, bases_lost, kills, resupplies;
 } Stats;
 
-static int g_lvl = 1, g_refit = 0;   /* refit=1: 基地で、在庫に余裕があれば強化を買う */
+static int g_lvl = 1, g_refit = 0, g_scan = 0;   /* scan=1: 行き先が未調査で、余裕があれば先に長距離スキャン */
 
 static void play(unsigned seed, const Policy *p, Stats *st) {
     static Game g;
@@ -187,7 +187,9 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
             } else if (g.state == ST_MAP) {
                 int t = choose_target(&g, p);
                 g.cx = t % GN; g.cy = t / GN;
-                in.pressed |= IN_OK;
+                int sc = game_tune.lscan_base + game_tune.lscan_per * (abs(g.gx - g.cx) > abs(g.gy - g.cy) ? abs(g.gx - g.cx) : abs(g.gy - g.cy));
+                if (g_scan && !g.gal_known[t] && g.energy >= sc + 150) in.text[in.ntext++] = 'L';
+                else in.pressed |= IN_OK;
             } else if (g.state == ST_EVENT) in.text[in.ntext++] = event_yes(&g, p) ? 'Y' : 'N';
         }
         if (g.state == ST_PLAY && ticks % 2 == 0) battle_cmd(&g, &in, p);
@@ -219,6 +221,7 @@ static void set_tune(const char *kv) {
     char k[40]; int v;
     if (!strncmp(kv, "lvl=", 4)) { g_lvl = atoi(kv + 4); return; }
     if (!strncmp(kv, "refit=", 6)) { g_refit = atoi(kv + 6); return; }
+    if (!strncmp(kv, "scan=", 5)) { g_scan = atoi(kv + 5); return; }
     if (sscanf(kv, "%39[^=]=%d", k, &v) != 2) { fprintf(stderr, "bad arg: %s\n", kv); exit(2); }
 #define T(name) if (!strcmp(k, #name)) { game_tune.name = v; return; }
     T(days) T(raider_dmg) T(heavy_dmg) T(charge_dmg) T(hit_near) T(hit_far) T(hit_near_evade) T(hit_far_evade)

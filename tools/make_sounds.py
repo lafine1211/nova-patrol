@@ -124,6 +124,7 @@ def main(out):
         "clear": arpeggio([523, 659, 784, 1047], 0.1, 0.35),
         "win": arpeggio([523, 659, 784, 1047, 784, 1047, 1319], 0.13, 0.55),
         "medal": concat(note(988, 0.07, "sine", 0.5, 2), note(1319, 0.09, "sine", 0.5, 2), mix(note(1568, 0.45, "sine", 0.45, 5), note(2093, 0.45, "sine", 0.2, 7))),
+        "scan": concat(sweep(500, 1900, 0.16, "sine", 1.0, 0.45), silence(0.05), sweep(1900, 1900, 0.3, "sine", 5.0, 0.3)),
         "lose": mix(sweep(420, 90, 0.95, "square", 2.0, 0.4), sweep(210, 45, 0.95, "sine", 2.0, 0.5)),
     }
     for name, samples in fx.items():

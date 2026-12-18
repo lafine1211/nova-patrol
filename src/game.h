@@ -26,6 +26,7 @@ typedef struct {
     int raider_hp, heavy_hp;
     int warp_energy, wreck_days, wreck_hull;
     int shield_absorb_x10, shield_regen, shield_free;
+    int lscan_base, lscan_per;                  /* 長距離スキャンのエネルギー(基本 + 距離ごと) */
     int upg_stock, upg_days;                    /* 強化 1 つの費用(基地の在庫、日数) */        /* シールド 1 点が受ける威力(10 倍。10 で等倍)、敵の番ごとの自然回復 */                            /* ワープ 1 マスのエネルギー */
 } Tune;
 extern Tune game_tune;
@@ -39,7 +40,7 @@ typedef struct { unsigned held, pressed; char text[8]; int ntext; } Input;
 
 /* 効果音の ID(鳴らす処理は端末側。ゲームは ID を並べるだけ) */
 enum { SFX_NONE, SFX_MOVE, SFX_SELECT, SFX_ERROR, SFX_PHASER, SFX_TORPEDO, SFX_HIT, SFX_EXPLODE, SFX_ENEMY_FIRE,
-       SFX_SHIELD_HIT, SFX_HULL_HIT, SFX_SHIELD_UP, SFX_EVADE, SFX_WARP, SFX_ALERT, SFX_CLEAR, SFX_WIN, SFX_LOSE, SFX_MEDAL,
+       SFX_SHIELD_HIT, SFX_HULL_HIT, SFX_SHIELD_UP, SFX_EVADE, SFX_WARP, SFX_ALERT, SFX_CLEAR, SFX_WIN, SFX_LOSE, SFX_MEDAL, SFX_SCAN,
        /* 男性の英語音声(assets/voice) */
        VOX_RED_ALERT, VOX_TORPEDO, VOX_DESTROYED, VOX_SHIELDS_UP, VOX_EVADE, VOX_CHARGING, VOX_HULL_CRIT, VOX_LOW_ENERGY,
        VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY, VOX_WARBIRD,

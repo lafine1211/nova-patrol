@@ -18,6 +18,7 @@ Tune game_tune = {
     .warp_energy = 5, .wreck_days = 4, .wreck_hull = 30,
     .shield_absorb_x10 = 10, .shield_regen = 0, .shield_free = 1,
     .upg_stock = 2, .upg_days = 2,
+    .lscan_base = 8, .lscan_per = 3,
 };
 
 #define FOCAL 150.0f
@@ -203,7 +204,7 @@ int game_take_sfx(Game *g) {
 
 const char *game_sfx_name(int id) {
     static const char *const N[SFX_COUNT] = {"", "move", "select", "error", "phaser", "torpedo", "hit", "explode", "enemy_fire",
-                                              "shield_hit", "hull_hit", "shield_up", "evade", "warp", "alert", "clear", "win", "lose", "medal",
+                                              "shield_hit", "hull_hit", "shield_up", "evade", "warp", "alert", "clear", "win", "lose", "medal", "scan",
                                               "v_red_alert", "v_torpedo", "v_destroyed", "v_shields_up", "v_evade", "v_charging",
                                               "v_hull_critical", "v_low_energy", "v_sector_clear", "v_warping", "v_docking",
                                               "v_complete", "v_failed", "v_base_attack", "v_reinforce", "v_ambush", "v_ally", "v_warbird"};
@@ -239,13 +240,20 @@ static int cheb(int ax, int ay, int bx, int by) {
 }
 static int cost_days(int d) { return 1 + d / 3; }
 
-static void scan_around(Game *g) {
+/* (cx, cy) とその周りの宙域を調べる。新しく分かった敵の数を返す */
+static int scan_at(Game *g, int cx, int cy) {
+    int found = 0;
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++) {
-            int x = g->gx + dx, y = g->gy + dy;
-            if (x >= 0 && y >= 0 && x < GN && y < GN) g->gal_known[y * GN + x] = 1;
+            int x = cx + dx, y = cy + dy;
+            if (x >= 0 && y >= 0 && x < GN && y < GN && !g->gal_known[y * GN + x]) { g->gal_known[y * GN + x] = 1; found += g->gal_n[y * GN + x]; }
         }
+    return found;
 }
+static void scan_around(Game *g) { scan_at(g, g->gx, g->gy); }
+
+/* 長距離スキャンのエネルギー: 遠いほど高い */
+static int lscan_cost(const Game *g) { return game_tune.lscan_base + game_tune.lscan_per * cheb(g->gx, g->gy, g->cx, g->cy); }
 
 static void enemy_pos(Enemy *e, float t) {
     V3 d = forward(e->ay, e->ap);
@@ -1059,6 +1067,7 @@ static void ai_think(Game *g, Input *ai) {
         int want = ai_map_target(g), wx = want % GN, wy = want / GN;
         if (g->cx != wx) { ai->pressed |= wx > g->cx ? IN_RIGHT : IN_LEFT; g->ai_wait = 10; g->ai_pos = 0; }
         else if (g->cy != wy) { ai->pressed |= wy > g->cy ? IN_DOWN : IN_UP; g->ai_wait = 10; g->ai_pos = 0; }
+        else if (!g->gal_known[want] && g->energy >= lscan_cost(g) + 150) { ai->text[0] = 'L'; ai->ntext = 1; g->ai_wait = 50; }   /* 余裕があれば、先に調べる */
         else if (g->ai_pos == 0) { g->ai_pos = 1; g->ai_wait = 60; }          /* 行き先を見せてから、ワープする */
         else { ai->pressed |= IN_OK; g->ai_pos = 0; g->ai_wait = 90; }
     }
@@ -1142,6 +1151,20 @@ static void update_core(Game *g, const Input *in) {
             if ((ch == 'X' || ch == 'S') && g->cy < GN - 1) g->cy++;
             if ((ch == 'Z' || ch == 'A') && g->cx > 0) g->cx--;
             if ((ch == 'C' || ch == 'D') && g->cx < GN - 1) g->cx++;
+            if (ch == 'L') {   /* 長距離スキャン: カーソルの宙域と、その周りを調べる */
+                int ci = g->cy * GN + g->cx, cost = lscan_cost(g);
+                char sm[40];
+                if (g->gal_known[ci]) { sfx(g, SFX_ERROR); say(g, "ALREADY SCANNED", 60); }
+                else if (g->energy < cost) { snprintf(sm, sizeof sm, "SCAN NEEDS %d ENERGY", cost); sfx(g, SFX_ERROR); say(g, sm, 80); }
+                else {
+                    g->energy -= cost;
+                    int found = scan_at(g, g->cx, g->cy);
+                    sfx(g, SFX_SCAN);
+                    if (found > 0) snprintf(sm, sizeof sm, "SCAN: %d RAIDERS FOUND", found);
+                    else snprintf(sm, sizeof sm, "SCAN: NO ENEMIES NEAR");
+                    say(g, sm, 100);
+                }
+            }
             if (ch == 'U') {   /* 基地での艦の強化 */
                 if (!g->gal_base[g->gy * GN + g->gx]) { sfx(g, SFX_ERROR); say(g, "UPGRADES NEED A STARBASE", 80); }
                 else if (g->upg == UP_ALL) { sfx(g, SFX_ERROR); say(g, "ALL UPGRADES INSTALLED", 80); }
@@ -1655,7 +1678,11 @@ static void render_map(const Game *g, Frame *f) {
     int idx = g->cy * GN + g->cx;
     snprintf(b, sizeof b, "TARGET %c%d", 'A' + g->cx, g->cy + 1);
     gfx_text(f, b, rx, 62, 1, RGB(255, 225, 90));
-    if (!g->gal_known[idx]) gfx_text(f, "NOT SCANNED", rx, 73, 1, RGB(140, 150, 180));
+    if (!g->gal_known[idx]) {
+        char sc[40];
+        snprintf(sc, sizeof sc, "NOT SCANNED  L: SCAN E%d", lscan_cost(g));
+        gfx_text(f, sc, rx, 73, 1, g->energy >= lscan_cost(g) ? RGB(140, 200, 230) : RGB(140, 150, 180));
+    }
     else if (g->gal_n[idx]) {
         snprintf(b, sizeof b, "RAIDERS %d%s", g->gal_n[idx], g->gal_heavy[idx] ? " + WARBIRD" : "");
         gfx_text(f, b, rx, 73, 1, RGB(255, 110, 100));

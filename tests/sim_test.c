@@ -1,6 +1,7 @@
 /* 画面なしの動作試験。コマンドを打つ自動操縦で、最後まで遊べるか・難しすぎないかを見る */
 #include "../src/game.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct { int careful; } Bot;
@@ -296,6 +297,27 @@ static int test_refit(void) {
     return a && b && c && d;
 }
 
+static int test_long_scan(void) {
+    static Game g;
+    game_init(&g, 41);
+    game_new(&g);
+    int far = -1;
+    for (int i = 0; i < GN * GN; i++) if (!g.gal_known[i] && (far < 0 || g.gal_n[i] > g.gal_n[far])) far = i;
+    g.cx = far % GN; g.cy = far / GN;
+    int e0 = g.energy, cost = game_tune.lscan_base + game_tune.lscan_per * (abs(g.gx - g.cx) > abs(g.gy - g.cy) ? abs(g.gx - g.cx) : abs(g.gy - g.cy));
+    feed(&g, "L", 0, 1);
+    int a = g.gal_known[far] && g.energy == e0 - cost;                 /* 調べた宙域と、エネルギーの消費 */
+    int e1 = g.energy;
+    feed(&g, "L", 0, 1);
+    int b = g.energy == e1;                                            /* 調べ済みなら何も起きない */
+    for (int i = 0; i < GN * GN; i++) g.gal_known[i] = 0;
+    g.energy = 3;
+    feed(&g, "L", 0, 1);
+    int c = !g.gal_known[far] && g.energy == 3;                        /* エネルギーが足りなければ調べない */
+    printf("long-range scan: %s\n", a && b && c ? "ok" : "NG");
+    return a && b && c;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -344,5 +366,6 @@ int main(void) {
     int snd_ok = test_sound_files();
     int lvl_ok = test_level_brief_record();
     int refit_ok = test_refit();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok) ? 0 : 1;
+    int scan_ok = test_long_scan();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok) ? 0 : 1;
 }
