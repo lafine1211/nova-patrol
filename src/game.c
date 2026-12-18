@@ -1681,36 +1681,36 @@ static void render_map(const Game *g, Frame *f) {
     if (!g->gal_known[idx]) {
         char sc[40];
         snprintf(sc, sizeof sc, "NOT SCANNED  L: SCAN E%d", lscan_cost(g));
-        gfx_text(f, sc, rx, 73, 1, g->energy >= lscan_cost(g) ? RGB(140, 200, 230) : RGB(140, 150, 180));
+        gfx_text(f, sc, rx, 72, 1, g->energy >= lscan_cost(g) ? RGB(140, 200, 230) : RGB(140, 150, 180));
     }
     else if (g->gal_n[idx]) {
         snprintf(b, sizeof b, "RAIDERS %d%s", g->gal_n[idx], g->gal_heavy[idx] ? " + WARBIRD" : "");
-        gfx_text(f, b, rx, 73, 1, RGB(255, 110, 100));
+        gfx_text(f, b, rx, 72, 1, RGB(255, 110, 100));
     } else if (g->gal_base[idx]) {
         snprintf(b, sizeof b, "STARBASE  STOCK %d", g->gal_stock[idx]);
-        gfx_text(f, b, rx, 73, 1, RGB(90, 255, 140));
+        gfx_text(f, b, rx, 72, 1, RGB(90, 255, 140));
     }
-    else gfx_text(f, "QUIET SECTOR", rx, 73, 1, RGB(160, 180, 220));
+    else gfx_text(f, "QUIET SECTOR", rx, 72, 1, RGB(160, 180, 220));
     int d = cheb(g->gx, g->gy, g->cx, g->cy);
     if (d > 0) {
         int ok = g->energy >= cost_energy(g, d);
         snprintf(b, sizeof b, "WARP E%d  D%d", cost_energy(g, d), cost_days(d));
-        gfx_text(f, b, rx, 86, 1, ok ? RGB(170, 230, 200) : RGB(255, 100, 90));
-    } else gfx_text(f, "HERE", rx, 86, 1, RGB(120, 190, 255));
+        gfx_text(f, b, rx, 82, 1, ok ? RGB(170, 230, 200) : RGB(255, 100, 90));
+    } else gfx_text(f, "HERE", rx, 82, 1, RGB(120, 190, 255));
     int sg = -1;
     for (int i = 0; i < GN * GN; i++) if (g->gal_siege[i]) sg = i;
     if (sg >= 0) {
         snprintf(b, sizeof b, "ALERT! BASE %c%d UNDER ATTACK", 'A' + sg % GN, sg / GN + 1);
-        gfx_text(f, b, rx, 100, 1, RGB(255, 110, 100));
-        snprintf(b, sizeof b, "%d DAYS LEFT. FREE IT FOR SUPPLIES", g->gal_siege[sg]);
-        gfx_text(f, b, rx, 110, 1, RGB(255, 170, 150));
+        gfx_text(f, b, rx, 102, 1, RGB(255, 110, 100));
+        snprintf(b, sizeof b, "%d DAYS LEFT. FREE IT NOW", g->gal_siege[sg]);
+        gfx_text(f, b, rx, 111, 1, RGB(255, 170, 150));
     } else {
-        gfx_text(f, "BASE STOCK IS LIMITED. EACH", rx, 104, 1, RGB(110, 130, 170));
-        gfx_text(f, "REFILL USES ONE", rx, 113, 1, RGB(110, 130, 170));
+        gfx_text(f, "BASE STOCK IS LIMITED. EACH", rx, 103, 1, RGB(110, 130, 170));
+        gfx_text(f, "REFILL USES ONE", rx, 112, 1, RGB(110, 130, 170));
     }
     if (g->msg_t > 0) gfx_text_center(f, g->msg, SCR_W / 2, 130, 1, RGB(255, 245, 160));
     if (!g->tut && g->gal_base[g->gy * GN + g->gx] && g->upg != UP_ALL && g->gal_stock[g->gy * GN + g->gx] >= game_tune.upg_stock)
-        gfx_text(f, "U: STARBASE REFIT", rx, 93, 1, RGB(120, 230, 150));
+        gfx_text(f, "U: STARBASE REFIT", rx, 92, 1, RGB(120, 230, 150));
     if (!g->tut) {   /* 勲章をいま狙えているか(金色が点灯) */
         static const char *const TAG[5] = {"SW", "UN", "BG", "IH", "FR"};
         for (int i = 0; i < 5; i++) gfx_text(f, TAG[i], rx + i * 30, 121, 1, (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110));
