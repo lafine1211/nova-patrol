@@ -20,7 +20,7 @@ Tune game_tune = {
     .upg_stock = 2, .upg_days = 2,
     .lscan_base = 8, .lscan_per = 3,
     .feat_mask = 7, .feat_pct = 24, .ast_hit_pen = 15, .ast_torp_pen = 20, .storm_cap = 60,
-    .lock_x10 = 10, .lock_after = 1,
+    .medic_heal = 8, .lock_x10 = 10, .lock_after = 1,
 };
 
 #define FOCAL 150.0f
@@ -780,6 +780,24 @@ static void enemy_phase(Game *g) {
         Enemy *e = &g->en[i];
         if (!e->alive) continue;
         if (g->tut > 0 && g->tut < 11) { if (e->rng > 72) e->goal = e->rng - 24; continue; }
+        if (!e->heavy && e->var == 2 && !e->chg && game_tune.medic_heal > 0) {   /* 紺色の衛生艦: 傷ついた味方がいれば、撃たずに修理する */
+            int best = -1;
+            for (int j = 0; j < MAX_EN; j++) {
+                const Enemy *o = &g->en[j];
+                if (j == i || !o->alive || o->heavy || o->hp >= o->maxhp) continue;
+                if (best < 0 || o->hp * 100 / o->maxhp < g->en[best].hp * 100 / g->en[best].maxhp) best = j;
+            }
+            if (best >= 0) {
+                Enemy *o = &g->en[best];
+                o->hp = o->hp + game_tune.medic_heal > o->maxhp ? o->maxhp : o->hp + game_tune.medic_heal;
+                burst(g, o->p, 10, RGB(120, 255, 170), RGB(255, 255, 255));
+                sfx(g, SFX_SHIELD_UP);
+                char mm[40];
+                snprintf(mm, sizeof mm, "MEDIC %d REPAIRS %d", i + 1, best + 1);
+                say(g, mm, 90);
+                continue;
+            }
+        }
         if (e->chg == 2) {   /* ストライカーの狙い撃ち: 回避すれば当たらない。回避しなければ必ず当たる */
             enemy_fire_ex(g, e, enemy_dmg(g, e, 0) * game_tune.lock_x10 / 10, g->evading ? 0 : 1);
             if (g->evading) { sfx(g, SFX_EVADE); say(g, "LOCK-ON EVADED!", 70); }
@@ -1124,6 +1142,10 @@ static void ai_pick_command(Game *g) {
         if (e->chg == 2) lock = 1;
         if (e->heavy) heavy = i;
         if (e->rng < br) { br = e->rng; tgt = i; }
+    }
+    for (int i = 0; i < MAX_EN; i++) {   /* 衛生艦が残っていて、ほかにも敵がいれば、先に倒す */
+        const Enemy *e = &g->en[i];
+        if (e->alive && !e->heavy && e->var == 2 && game_enemies_left(g) > 1) { tgt = i; break; }
     }
     int near_n = 0;
     for (int i = 0; i < MAX_EN; i++) if (g->en[i].alive && g->en[i].rng <= 72) near_n++;
@@ -1693,9 +1715,9 @@ static void hud(const Game *g, Frame *f) {
     for (int i = 0; i < MAX_EN; i++) {
         const Enemy *e = &g->en[i];
         if (!e->alive) continue;
-        snprintf(buf, sizeof buf, "%d %s %3dHP R%d%s", i + 1, e->heavy ? "WAR" : e->var == 1 ? "STK" : "RDR", e->hp, (int)e->rng, e->chg == 2 ? " *" : e->chg ? " !" : "");
+        snprintf(buf, sizeof buf, "%d %s %3dHP R%d%s", i + 1, e->heavy ? "WAR" : e->var == 1 ? "STK" : e->var == 2 ? "MED" : "RDR", e->hp, (int)e->rng, e->chg == 2 ? " *" : e->chg ? " !" : "");
         if (i == g->sel) gfx_text(f, ">", 214, 4 + row * 9, 1, RGB(255, 225, 90));
-        gfx_text(f, buf, 222, 4 + row * 9, 1, e->chg == 2 ? RGB(255, 200, 90) : e->chg ? RGB(255, 110, 100) : RGB(235, 190, 180));
+        gfx_text(f, buf, 222, 4 + row * 9, 1, e->chg == 2 ? RGB(255, 200, 90) : e->chg ? RGB(255, 110, 100) : (!e->heavy && e->var == 2) ? RGB(150, 235, 170) : RGB(235, 190, 180));
         row++;
     }
     {   /* 予告が出ている間は、対応を消えない表示で示す */

@@ -122,7 +122,8 @@ static int event_yes(const Game *g, const Policy *p) {
 /* ---- 戦闘のコマンド ---- */
 static float eff_of(float r) { float e = 1.4f - r / 100.0f; return e < 0.4f ? 0.4f : e > 1.0f ? 1.0f : e; }
 
-static int g_lock = 0;   /* lock=1: 狙われたら回避 */
+static int g_lock = 0;   /* lock=1: シールドで対応、2: 回避で対応 */
+static int g_medic = 0;  /* medic=1: 衛生艦を先に倒す */
 
 static void battle_cmd(Game *g, Input *in, const Policy *p) {
     if (g->bphase) return;
@@ -138,6 +139,9 @@ static void battle_cmd(Game *g, Input *in, const Policy *p) {
         if (e->rng <= 72) near_n++;
         if (e->rng < br) { br = e->rng; tgt = i; }
     }
+    if (g_medic)
+        for (int i = 0; i < MAX_EN; i++)
+            if (g->en[i].alive && !g->en[i].heavy && g->en[i].var == 2 && game_enemies_left(g) > 1) { tgt = i; break; }
     char b[24];
     if (p->retreat_hull && g->hull < p->retreat_hull) { type(in, "RET"); return; }
     if (g_lock == 2 && lock && !chg && g->energy >= 5) { type(in, "EVA"); return; }              /* lock=2: 回避で対応 */
@@ -234,11 +238,12 @@ static void set_tune(const char *kv) {
     if (!strncmp(kv, "refit=", 6)) { g_refit = atoi(kv + 6); return; }
     if (!strncmp(kv, "scan=", 5)) { g_scan = atoi(kv + 5); return; }
     if (!strncmp(kv, "lock=", 5)) { g_lock = atoi(kv + 5); return; }
+    if (!strncmp(kv, "medic=", 6)) { g_medic = atoi(kv + 6); return; }
     if (sscanf(kv, "%39[^=]=%d", k, &v) != 2) { fprintf(stderr, "bad arg: %s\n", kv); exit(2); }
 #define T(name) if (!strcmp(k, #name)) { game_tune.name = v; return; }
     T(days) T(raider_dmg) T(heavy_dmg) T(charge_dmg) T(hit_near) T(hit_far) T(hit_near_evade) T(hit_far_evade)
     T(phaser_x10) T(shield_cost_x10) T(dc_cost) T(dc_heal) T(stock_base) T(stock_start) T(stock_max)
-    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free) T(feat_mask) T(feat_pct) T(ast_hit_pen) T(ast_torp_pen) T(storm_cap) T(lock_x10) T(lock_after) T(upg_stock) T(upg_days)
+    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free) T(feat_mask) T(feat_pct) T(ast_hit_pen) T(ast_torp_pen) T(storm_cap) T(medic_heal) T(lock_x10) T(lock_after) T(upg_stock) T(upg_days)
 #undef T
     fprintf(stderr, "unknown tune: %s\n", k);
     exit(2);

@@ -30,6 +30,7 @@ typedef struct {
     int lscan_base, lscan_per;                  /* 長距離スキャンのエネルギー(基本 + 距離ごと) */
     int feat_mask;                              /* 使う特徴(1=星雲 2=小惑星帯 4=イオン嵐) */
     int feat_pct, ast_hit_pen, ast_torp_pen, storm_cap;   /* 特徴のある宙域の割合(%)、小惑星帯での敵の命中率と魚雷の命中率の低下、イオン嵐でのシールドの上限 */
+    int medic_heal;                             /* 衛生艦(紺色)が、1 ターンに回復させる量。0 で衛生艦なし */
     int lock_x10, lock_after;                   /* ストライカーの狙い撃ちの威力(通常弾の何倍か、10 倍)、その前に撃つ通常弾の数 */
     int upg_stock, upg_days;                    /* 強化 1 つの費用(基地の在庫、日数) */        /* シールド 1 点が受ける威力(10 倍。10 で等倍)、敵の番ごとの自然回復 */                            /* ワープ 1 マスのエネルギー */
 } Tune;

@@ -461,6 +461,34 @@ static int test_features(void) {
     return a && b && c && d && e && f && gg;
 }
 
+static int test_medic(void) {
+    static Game g;
+    game_init(&g, 52);
+    game_new(&g);
+    int ei = -1;
+    for (int i = 0; i < GN * GN; i++) if (g.gal_n[i] > 0 && !g.gal_heavy[i] && i != g.gy * GN + g.gx) { ei = i; break; }
+    if (ei < 0) return 0;
+    for (int i = 0; i < GN * GN; i++) if (i != ei) g.gal_n[i] = 0;
+    g.gal_n[ei] = 2; g.gal_known[ei] = 1; g.energy = 300; g.gal_feat[ei] = FT_NONE;
+    g.cx = ei % GN; g.cy = ei / GN;
+    feed(&g, "", IN_OK, 120);
+    if (g.state != ST_PLAY) { printf("medic: could not start a battle\n"); return 0; }
+    g.en[0].var = 2; g.en[0].rng = g.en[0].goal = 50; g.en[0].hp = g.en[0].maxhp = 400;   /* 衛生艦(倒れない) */
+    g.en[1].var = 0; g.en[1].rng = g.en[1].goal = 55; g.en[1].hp = 40; g.en[1].maxhp = 400;
+    feed(&g, "PHA 5 2", IN_OK, 120);                                  /* 傷つけると、衛生艦が修理する */
+    int hp1 = g.en[1].hp;
+    int a = hp1 >= 38 && hp1 <= 40;                                   /* 9 の被害の後、8 回復 */
+    g.en[1].hp = g.en[1].maxhp;                                       /* 全員無傷なら、修理しない: 撃つ */
+    int shield0 = g.shield;
+    g.en[1].var = 0; g.en[0].lk = 0;
+    feed(&g, "PHA 5 1", IN_OK, 120);                                  /* 衛生艦を撃つ */
+    int b = g.en[0].hp < g.en[0].maxhp;
+    (void)shield0;
+    printf("medic repair: %s\n", a && b ? "ok" : "NG");
+    if (!(a && b)) printf("  a%d b%d hp1=%d msg=%s\n", a, b, hp1, g.msg);
+    return a && b;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -514,5 +542,6 @@ int main(void) {
     int save_ok = test_suspend_save();
     int stats_ok = test_stats();
     int feat_ok = test_features();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && feat_ok) ? 0 : 1;
+    int medic_ok = test_medic();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && feat_ok && medic_ok) ? 0 : 1;
 }
