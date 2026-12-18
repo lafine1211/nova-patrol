@@ -192,10 +192,3 @@ Text is drawn with `stb_truetype.h` (public domain / MIT, Sean Barrett, in `src/
 For the bitmap Japanese text (used when the system font is missing), the game embeds only the glyphs it needs from the **Misaki font** (c) 2002-2021 Num Kadoma, 8x8 dots, <https://littlelimit.net/misaki.htm>.
 The Misaki font may be used, copied and distributed freely, with or without modification, commercially or not (no warranty).
 The original notice is in `assets/font/misaki-LICENSE.txt`.
-
-## Adding or fixing translations
-
-- Screen text is written in the source as `T("English original")`. The Japanese translations are in `tools/lang_ja.py`.
-- After editing them, run `python3 tools/make_lang.py <misaki_gothic.bdf>` to regenerate `src/lang_ja.h` (the translation table) and `src/font_ja.h` (the glyphs in use).
-  The `bdf` file is the BDF edition of the Misaki font from its author.
-- `make test` checks for missing translations and for mismatched format specifiers (`%d` and so on).

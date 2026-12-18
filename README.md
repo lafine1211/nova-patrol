@@ -195,10 +195,3 @@ MIT
 日本語のビットマップ表示(フォントがないとき)には、**美咲フォント**(© 2002-2021 Num Kadoma、8×8 ドット、<https://littlelimit.net/misaki.htm>)のうち、使う文字だけを埋め込んでいます。
 美咲フォントは、改変の有無にかかわらず、商用でも非商用でも、自由に使用・複製・再配布できます(無保証)。
 配布元の文面は `assets/font/misaki-LICENSE.txt` にあります。
-
-## 翻訳の追加・修正
-
-- 画面の文字列は、ソースの中で `T("英語の原文")` と書きます。日本語の訳は `tools/lang_ja.py` にあります。
-- 訳を直したら `python3 tools/make_lang.py <misaki_gothic.bdf>` で、`src/lang_ja.h`(訳の表)と `src/font_ja.h`(使う文字のフォント)を作り直します。
-  `bdf` は、配布元の美咲フォント(BDF 版)のファイルです。
-- `make test` は、訳の抜け、書式(`%d` など)の食い違いを検査します。
