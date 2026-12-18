@@ -142,6 +142,7 @@ static int run_demo(unsigned seed) {
     game_init(&g, seed);
     feed(&g, "", IN_DOWN, 0);
     feed(&g, "", IN_DOWN, 0);
+    feed(&g, "", IN_DOWN, 0);
     feed(&g, "", IN_OK, 0);            /* DEMO を選ぶ */
     if (!g.demo || !g.autop) return -1;
     int outcome = 0;
@@ -165,7 +166,7 @@ static int test_demo(void) {
     /* どれかのキーで止まる */
     static Game g;
     game_init(&g, 3);
-    feed(&g, "", IN_DOWN, 0); feed(&g, "", IN_DOWN, 0); feed(&g, "", IN_OK, 100);
+    feed(&g, "", IN_DOWN, 0); feed(&g, "", IN_DOWN, 0); feed(&g, "", IN_DOWN, 0); feed(&g, "", IN_OK, 100);
     int running = g.autop && g.state != ST_TITLE;
     feed(&g, "", IN_ESC, 0);
     int stopped = g.state == ST_TITLE && !g.autop;
@@ -178,6 +179,7 @@ static int test_demo(void) {
 static int test_tutorial(void) {
     static Game g;
     game_init(&g, 7);
+    feed(&g, "", IN_DOWN, 0);
     feed(&g, "", IN_DOWN, 0);
     feed(&g, "", IN_OK, 0);            /* TUTORIAL */
     CHECK(g.tut == 1 && g.state == ST_MAP);
@@ -257,10 +259,21 @@ static int test_level_brief_record(void) {
     game_init(&gb, 5);
     int m1 = !strcmp(game_music(&gb), "m_map");
     gb.mute = 1; int m2 = game_music(&gb)[0] == 0;
+    /* 毎日の銀河: 同じ日は同じ番号、日が変われば別の番号。ベストは日ごとに数え直す */
+    static Game d1, d2;
+    game_init(&d1, 21); game_set_today(&d1, 20261219); feed(&d1, "", IN_DOWN, 0); feed(&d1, "", IN_OK, 0);
+    game_init(&d2, 77); game_set_today(&d2, 20261219); feed(&d2, "", IN_DOWN, 0); feed(&d2, "", IN_OK, 0);
+    int dd1 = d1.daily && d1.state == ST_BRIEF && d1.gal_id == d2.gal_id && !memcmp(d1.gal_n, d2.gal_n, sizeof d1.gal_n);
+    game_init(&d2, 77); game_set_today(&d2, 20261220); feed(&d2, "", IN_DOWN, 0); feed(&d2, "", IN_OK, 0);
+    int dd2 = d2.gal_id != d1.gal_id;
+    d1.rec_daily_ymd = 20261218; d1.rec_daily_best = 5000;   /* 前の日のベストは持ち越さない */
+    d1.state = ST_PLAY; d1.win_t = 100; memset(d1.gal_n, 0, sizeof d1.gal_n); memset(d1.en, 0, sizeof d1.en); d1.days = 5; d1.hull = 60; d1.kills = 10;
+    feed(&d1, "", 0, 1);
+    int dd3 = d1.state == ST_WIN && d1.new_best && d1.rec_daily_ymd == 20261219 && d1.rec_daily_best == d1.score && d1.rec_starts == 1;
     game_init(&g, 3);   /* タイトルに戻っても、記録と難易度は残る */
     int l = g.rec_best[LV_NORMAL] > 0;
-    int ok = a && b && c && d && e && f && h && i && j && k2 && l && r1 && r2 && r3 && m1 && m2;
-    printf("level/briefing/rank/record/galaxy/music: %s\n", ok ? "ok" : "NG");
+    int ok = a && b && c && d && e && f && h && i && j && k2 && l && r1 && r2 && r3 && m1 && m2 && dd1 && dd2 && dd3;
+    printf("level/briefing/rank/record/galaxy/music/daily: %s\n", ok ? "ok" : "NG");
     return ok;
 }
 

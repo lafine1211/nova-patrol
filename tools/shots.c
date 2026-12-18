@@ -132,6 +132,7 @@ int main(int argc, char **argv) {
         static Game u;
         game_init(&u, 5);
         step(&u, 1, "", IN_DOWN);
+        step(&u, 1, "", IN_DOWN);
         step(&u, 1, "", IN_OK);
         step(&u, 1, "", IN_OK);
         step(&u, 1, "", IN_OK);

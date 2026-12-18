@@ -81,6 +81,7 @@ typedef struct {
     int mute, nsfx, clear_said, vox_cd, vox_hull, vox_low;
     int ev_kind, ambush, ally_left, arrive_unknown;
     /* 難易度と記録(タイトルに戻っても残る) */
+    int today, daily, rec_starts, rec_daily_ymd, rec_daily_best;   /* 今日の日付(年月日の 8 桁)、毎日の銀河の遊びか、通算の開始数、毎日の銀河のベスト */
     int gal_id, next_gal;   /* 銀河の番号(同じ番号は同じ配置)、次に使う番号(0 なら新しい銀河) */
     int lvl, lvl_set, rec_best[LV_COUNT], rec_rank[LV_COUNT], rec_clear[LV_COUNT], rec_dirty;
     /* 1 回の遊びの成績 */
@@ -114,6 +115,7 @@ int game_score(const Game *g);            /* 勝ったときの点数(難易度�
 int game_rank_of(int raw, int lvl);                /* 倍率をかける前の点数から */
 void game_record_get(const Game *g, int *v);    /* 記録 -> 保存用の数列(RECORD_N 個) */
 void game_record_set(Game *g, const int *v);
-#define RECORD_N (LV_COUNT * 3)
+#define RECORD_N (LV_COUNT * 3 + 3)
+void game_set_today(Game *g, int ymd);     /* 毎日の銀河の日付(年月日)。端末の時計から */
 
 #endif
