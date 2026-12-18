@@ -1787,7 +1787,7 @@ static void hud(const Game *g, Frame *f) {
         int x = (int)sx, y = (int)sy;
         char t[2] = {(char)('1' + i), 0};
         uint16_t nc = e->chg == 2 ? RGB(255, 190, 60) : e->chg ? RGB(255, 80, 70) : RGB(255, 255, 255);
-        gfx_text(f, t, x - 2, y - h - 10, 1, nc);
+        gfx_read_center(f, t, x, y - h - 13, 14, nc);
         if (e->chg && (g->tick / 4) % 2) gfx_frame_rect(f, x - h - 2, y - h - 2, h * 2 + 5, h * 2 + 5, e->chg == 2 ? RGB(255, 190, 60) : RGB(255, 70, 60));
         if (i == g->sel) {
             uint16_t rc = RGB(255, 225, 90);
@@ -2019,13 +2019,13 @@ static void render_map(const Game *g, Frame *f) {
             static const uint16_t FTFG[4] = {0, RGB(190, 130, 255), RGB(210, 160, 90), RGB(100, 210, 240)};
             gfx_rect(f, px, py, cs - 1, cs - 1, ft ? FTBG[ft] : known ? RGB(16, 26, 52) : RGB(9, 12, 26));
             char t[2] = {0, 0};
-            if (!known) gfx_text(f, "?", px + 8, py + 7, 1, ft ? FTFG[ft] : RGB(80, 90, 120));
+            if (!known) gfx_read_center(f, "?", px + 10, py + 3, 14, ft ? FTFG[ft] : RGB(80, 90, 120));
             else if (g->gal_n[i] > 0) {
                 t[0] = (char)('0' + g->gal_n[i]);
-                gfx_text(f, t, px + 8, py + 7, 1, g->gal_heavy[i] ? RGB(255, 120, 255) : RGB(255, 90, 80));
+                gfx_read_center(f, t, px + 10, py + 3, 14, g->gal_heavy[i] ? RGB(255, 120, 255) : RGB(255, 90, 80));
                 if (g->gal_heavy[i]) gfx_rect(f, px + 2, py + 2, 3, 3, RGB(255, 120, 255));
-            } else if (g->gal_base[i]) gfx_text(f, "B", px + 8, py + 7, 1, RGB(90, 255, 140));
-            else if (ft) { char gl[2] = {ft == FT_NEBULA ? 'N' : ft == FT_ASTEROID ? 'A' : 'S', 0}; gfx_text(f, gl, px + 8, py + 7, 1, FTFG[ft]); }
+            } else if (g->gal_base[i]) gfx_read_center(f, "B", px + 10, py + 3, 14, RGB(90, 255, 140));
+            else if (ft) { char gl[2] = {ft == FT_NEBULA ? 'N' : ft == FT_ASTEROID ? 'A' : 'S', 0}; gfx_read_center(f, gl, px + 10, py + 3, 14, FTFG[ft]); }
             else gfx_rect(f, px + 9, py + 9, 2, 2, RGB(70, 90, 130));
             if (g->gal_known[i] && g->gal_base[i] && g->gal_n[i] > 0) gfx_rect(f, px + cs - 6, py + 2, 3, 3, RGB(90, 255, 140));
             if (g->gal_known[i] && g->gal_siege[i]) {
@@ -2091,7 +2091,7 @@ static void render_map(const Game *g, Frame *f) {
     if (g->msg_t > 0) draw_msg(f, g->msg, SCR_W / 2, 126, RGB(255, 245, 160));
     if (!g->tut && g->gal_base[g->gy * GN + g->gx] && g->upg != UP_ALL && g->gal_stock[g->gy * GN + g->gx] >= game_tune.upg_stock)
         gfx_text(f, T("U: STARBASE REFIT"), rx, 92, 1, RGB(120, 230, 150));
-    if (!g->tut) {   /* 勲章をいま狙えているか(金色が点灯) */
+    if (!g->tut && g->msg_t <= 0) {   /* 勲章をいま狙えているか(金色が点灯)。知らせが出ている間は、重なるので隠す */
         static const char *const TAG[5] = {"SW", "UN", "BG", "IH", "FR"};
         for (int i = 0; i < 5; i++) gfx_text(f, T(TAG[i]), rx + i * 30, 121, 1, (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110));
     }

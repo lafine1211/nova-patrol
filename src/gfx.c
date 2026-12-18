@@ -166,7 +166,10 @@ static void text_pass(Frame *f, const char *s, int x, int y, int scale, uint16_t
     }
 }
 
+#define SMALL_PX 11   /* 最小サイズの文字を、アウトラインフォントで描くときの大きさ */
+static const GfxTtf *ttf_if;
 void gfx_text(Frame *f, const char *s, int x, int y, int scale, uint16_t c) {
+    if (scale == 1 && ttf_if) { ttf_if->draw(f, s, x, y - 1, SMALL_PX, c); return; }   /* 縦の位置は、ビットマップの上端にそろえる */
     if (scale == 1) {   /* 小さい文字は、黒い縁取りを付けて、背景から浮かせる */
         text_pass(f, s, x + 1, y + 1, 1, 0);
         text_pass(f, s, x + 1, y, 1, 0);
@@ -175,6 +178,7 @@ void gfx_text(Frame *f, const char *s, int x, int y, int scale, uint16_t c) {
 }
 
 int gfx_text_width(const char *s, int scale) {
+    if (scale == 1 && ttf_if) return ttf_if->width(s, SMALL_PX);
     int w = 0;
     while (*s) {
         unsigned cp;
@@ -189,7 +193,6 @@ void gfx_text_center(Frame *f, const char *s, int cx, int y, int scale, uint16_t
 }
 
 /* ---------- 読む文章(アウトラインフォントがあれば、それで) ---------- */
-static const GfxTtf *ttf_if;
 void gfx_set_ttf(const GfxTtf *t) { ttf_if = t; }
 int gfx_ttf_ready(void) { return ttf_if != 0; }
 
