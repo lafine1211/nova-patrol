@@ -29,6 +29,7 @@ static const Policy POLICIES[] = {
     {"rusher",     0,  110,   40,    1,    1,   0,    0,    0,  1.0f, 1,  1,   0},
     {"balanced",   1,  130,   60,    1,    2,   1,    0,   45,  1.0f, 1,  1,   0},
     {"guarded",    1,  130,   60,    1,    2,   1,    1,   60,  1.0f, 1,  1,   0},   /* balanced に、戦闘中の守りだけを足したもの */
+    {"steady",     1,  130,   60,    1,    2,   1,    1,   50,  0.75f, 1, 1,   0},   /* 人間の速さの戦闘: ちょうどでは倒しきらず、1〜2 発かけて戦う */
     {"turtle",     1,  170,   75,    1,    2,   1,    1,   70,  1.0f, 1,  1,  35},
     {"novice",     0,   60,   30,    0,    0,   0,    0,    0,  1.5f, 0,  0,   0},
 };
@@ -139,7 +140,8 @@ static void battle_cmd(Game *g, Input *in, const Policy *p) {
     }
     char b[24];
     if (p->retreat_hull && g->hull < p->retreat_hull) { type(in, "RET"); return; }
-    if (g_lock && lock && !chg && g->energy >= 5) { type(in, "EVA"); return; }
+    if (g_lock == 2 && lock && !chg && g->energy >= 5) { type(in, "EVA"); return; }              /* lock=2: 回避で対応 */
+    if (g_lock == 1 && lock && g->shield < 60 && g->energy >= 70) { type(in, "SHD 60"); return; }   /* lock=1: シールドで対応(ターンを使わない) */
     if (p->dc_hull && !chg && g->hull < p->dc_hull && g->energy >= game_tune.dc_cost + 20) { type(in, "DC"); return; }
     if (p->shield_charge && chg && g->shield < 70 && g->energy >= 40) { type(in, "SHD 40"); return; }
     if (p->shield_pre && g->shield < 60 && near_n >= 2 && g->energy > 100) { type(in, "SHD 40"); return; }
@@ -254,7 +256,8 @@ int main(int argc, char **argv) {
         Stats st;
         memset(&st, 0, sizeof st);
         for (int s = 1; s <= n; s++) play((unsigned)s, &POLICIES[pi], &st);
-        printf("%-9s %4.0f%% %9.1f %8.0f %9.2f %8.1f %7.2f %6.2f %7.2f %6.1f\n", POLICIES[pi].name, 100.0 * st.win / n,
+        double pw = (double)st.win / n;   /* 勝率と、95% 信頼区間の半幅(百分率の点) */
+        printf("%-9s %3.0f±%-2.0f%% %7.1f %8.0f %9.2f %8.1f %7.2f %6.2f %7.2f %6.1f\n", POLICIES[pi].name, 100.0 * pw, 196.0 * sqrt(pw * (1 - pw) / n),
                st.win ? st.days_left / st.win : 0.0, st.min_hull / n, st.ships_lost / n, st.resupplies / n, st.events / n,
                st.sieges_started / n, st.bases_lost / n, st.kills / n);
         if (st.win) printf("          locks/game %.2f   avg score %.0f   rank S/A/B/C %.0f/%.0f/%.0f/%.0f%%   medals swift/unbroken/guard/iron/frugal %.0f/%.0f/%.0f/%.0f/%.0f%%\n",

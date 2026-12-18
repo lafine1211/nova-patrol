@@ -6,8 +6,8 @@
 #include <string.h>
 
 Tune game_tune = {
-    .days = 26,
-    .raider_dmg = 40, .heavy_dmg = 40, .charge_dmg = 70,
+    .days = 28,
+    .raider_dmg = 34, .heavy_dmg = 34, .charge_dmg = 60,
     .hit_near = 85, .hit_far = 45, .hit_near_evade = 35, .hit_far_evade = 15,
     .phaser_x10 = 20, .shield_cost_x10 = 10,
     .dc_cost = 15, .dc_heal = 20,
@@ -19,7 +19,7 @@ Tune game_tune = {
     .shield_absorb_x10 = 10, .shield_regen = 0, .shield_free = 1,
     .upg_stock = 2, .upg_days = 2,
     .lscan_base = 8, .lscan_per = 3,
-    .lock_x10 = 15, .lock_after = 1,
+    .lock_x10 = 10, .lock_after = 1,
 };
 
 #define FOCAL 150.0f
@@ -66,7 +66,7 @@ const char *game_music(const Game *g) {
 
 int game_rank_of(int raw, int lvl) {
     int s = LV_RANK_SHIFT[lvl];
-    return raw >= 3100 + s ? 3 : raw >= 2700 + s ? 2 : raw >= 2200 + s ? 1 : 0;
+    return raw >= 2950 + s ? 3 : raw >= 2760 + s ? 2 : raw >= 2250 + s ? 1 : 0;
 }
 static int raw_score(const Game *g) {
     int bases = 0;
@@ -1026,7 +1026,7 @@ static void ai_pick_command(Game *g) {
     int near_n = 0;
     for (int i = 0; i < MAX_EN; i++) if (g->en[i].alive && g->en[i].rng <= 72) near_n++;
     (void)near_n;
-    if (lock && !chg && g->energy >= 5) snprintf(b, sizeof b, "EVA");   /* 狙われたら、回避で外させる */
+    if (lock && !chg && g->shield < 60 && g->energy >= 70) snprintf(b, sizeof b, "SHD 60");   /* 狙われたら、先にシールドを張る(ターンを使わない) */
     else if (!chg && g->hull < 45 && g->energy >= 80) snprintf(b, sizeof b, "DC");           /* 退避すると 3 日失う。その前に直す */
     else if (chg && g->shield < 70 && g->energy >= 40) snprintf(b, sizeof b, "SHD 40");   /* シールドは、ボスの溜めのときだけ */
     else if (heavy >= 0 && g->torps > 0 && g->en[heavy].rng < 70) snprintf(b, sizeof b, "TOR %d", heavy + 1);
