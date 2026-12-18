@@ -95,15 +95,11 @@ python3 tools/make_sounds.py assets/sounds   # 効果音を作り直す
 python3 tools/make_voice.py assets/voice     # 音声を作り直す(espeak-ng が必要)
 ```
 
-ストアへの提出は `app-builder.json` を使います(`czdev publish --deb dist/nova-patrol_0.1.0-1_arm64.deb`)。
-`share_code`(NPTL)はストア全体で一意である必要があるため、初回提出の前に確認してください。
-
 ## 音の作り
 
 - 効果音は `tools/make_sounds.py` がプログラムで合成します(外部の音源は使いません)。
 - 音声は `tools/make_voice.py` が espeak-ng の男性の声(`en-us+m3`)で合成し、無線のような帯域にそろえます。
   実機に espeak-ng は要りません(合成済みの WAV を同梱します)。espeak-ng は GPL ですが、ここで使うのは合成した音声だけです。
-  ストアへ出す前に、espeak-ng の出力音声の扱いを、公式のライセンス表記で確認してください。
 
 ## ライセンス
 

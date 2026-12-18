@@ -1572,7 +1572,8 @@ static void draw_result(const Game *g, Frame *f, int win) {
         gfx_text(f, game_rank_name(g->rank), 30, 44, 4, RK[g->rank]);
         snprintf(b, sizeof b, "SCORE %d", g->score);
         gfx_text(f, b, 84, 36, 2, RGB(255, 255, 255));
-        if (g->new_best) { if ((g->tick / 10) % 2 == 0) gfx_text(f, "NEW BEST!", 84, 56, 1, RGB(255, 230, 90)); }
+        if (g->demo || g->autop) gfx_text(f, "AUTOPLAY: NOT RECORDED", 84, 56, 1, RGB(150, 165, 200));
+        else if (g->new_best) { if ((g->tick / 10) % 2 == 0) gfx_text(f, "NEW BEST!", 84, 56, 1, RGB(255, 230, 90)); }
         else { snprintf(b, sizeof b, "BEST %s %d", game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl]); gfx_text(f, b, 84, 56, 1, RGB(150, 165, 200)); }
         snprintf(b, sizeof b, "%s", game_level_name(g->lvl));
         gfx_text(f, b, 232, 56, 1, RGB(120, 230, 150));
