@@ -30,6 +30,7 @@ typedef struct {
     int lscan_base, lscan_per;                  /* 長距離スキャンのエネルギー(基本 + 距離ごと) */
     int feat_mask;                              /* 使う特徴(1=星雲 2=小惑星帯 4=イオン嵐) */
     int feat_pct, ast_hit_pen, ast_torp_pen, storm_cap;   /* 特徴のある宙域の割合(%)、小惑星帯での敵の命中率と魚雷の命中率の低下、イオン嵐でのシールドの上限 */
+    int bonus_pts;                              /* 挑戦 1 つの成功で加わる点数 */
     int medic_heal;                             /* 衛生艦(紺色)が、1 ターンに回復させる量。0 で衛生艦なし */
     int lock_x10, lock_after;                   /* ストライカーの狙い撃ちの威力(通常弾の何倍か、10 倍)、その前に撃つ通常弾の数 */
     int upg_stock, upg_days;                    /* 強化 1 つの費用(基地の在庫、日数) */        /* シールド 1 点が受ける威力(10 倍。10 で等倍)、敵の番ごとの自然回復 */                            /* ワープ 1 マスのエネルギー */
@@ -56,6 +57,10 @@ enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, 
 /* 宙域の特徴 */
 enum { FT_NONE, FT_NEBULA, FT_ASTEROID, FT_STORM };
 
+/* 戦闘の挑戦(ボーナス) */
+enum { CH_NONE, CH_QUICK, CH_UNHURT, CH_TORPONLY, CH_THRIFTY, CH_KINDS };
+enum { CS_OFF, CS_ACTIVE, CS_FAILED, CS_DONE };
+
 /* 基地での艦の強化(1 つにつき、基地の在庫 1 と 1 日。それぞれ 1 回だけ) */
 enum { UP_PHASER = 1, UP_SHIELD = 2, UP_ARMOR = 4, UP_TORP = 8, UP_ENGINE = 16, UP_ALL = 31 };
 
@@ -74,6 +79,7 @@ typedef struct {
     int lose[LV_COUNT], dbest[LV_COUNT], dsum[LV_COUNT];   /* 負け数、勝ちでの最大の残り日数、残り日数の合計 */
     int medal[5];                                         /* 勲章の獲得数 */
     int kills, warbirds, saved, streak, sbest;            /* 撃破数、旗艦の撃破数、守った基地、連勝(いま・最高) */
+    int bonus_done, bonus_total;                          /* 戦闘の挑戦: 成功した数、出た数 */
 } RecStats;
 
 typedef struct {
@@ -107,6 +113,8 @@ typedef struct {
     /* 1 回の遊びの成績 */
     RecStats rs;
     int boss_kills;     /* この遊びで倒した旗艦 */
+    int ch_kind, ch_val, ch_state, ch_turn0, ch_hull0, ch_shield0, ch_pha, ch_en0;   /* 戦闘の挑戦: 種類、しきい値、状態、開始時の値 */
+    int bonus_done, bonus_total;                                          /* この遊びで成功した挑戦、出た挑戦 */
     int wrecks, saved, bases_lost, refills, min_hull, boss_t, score, rank, medals, new_best;
     int can_continue, cont_days, cont_enemies, cont_lvl, want_load, ckpt, save_clear;   /* 途中保存: 続きがあるか、その要約、読み込みの要求、保存の合図、消す合図 */
     unsigned char gal_feat[GN * GN], gal_fvis[GN * GN];   /* 宙域の特徴(星雲・小惑星帯・イオン嵐)、地図で見えているか */
@@ -135,6 +143,7 @@ int game_enemies_total(const Game *g);    /* 銀河全体の敵 */
 const char *game_music(const Game *g);      /* いま流す曲の名前(なければ空)。曲は assets/music */
 int game_shield_cap(const Game *g);        /* いまの宙域でシールドを張れる上限 */
 const char *game_feature_name(int feat);
+int game_bonus_pts(void);
 int game_start_days(const Game *g);       /* 難易度を含めた期限 */
 const char *game_level_name(int lvl);
 const char *game_rank_name(int rank);     /* 0=C 1=B 2=A 3=S */
@@ -143,7 +152,7 @@ int game_rank_of(int raw, int lvl);                /* 倍率をかける前の�
 void game_record_get(const Game *g, int *v);    /* 記録 -> 保存用の数列(RECORD_N 個) */
 void game_record_set(Game *g, const int *v);
 #define RECORD_N_OLD (LV_COUNT * 3 + 3)   /* 古い保存の個数。足りない分は 0 として読む */
-#define RECORD_N (RECORD_N_OLD + LV_COUNT * 3 + 5 + 5)
+#define RECORD_N (RECORD_N_OLD + LV_COUNT * 3 + 5 + 5 + 2)
 /* 途中保存。ゲームの状態をそのまま取り出す(ファイルの読み書きは端末側) */
 size_t game_snapshot_size(void);
 void game_snapshot(const Game *g, void *out);

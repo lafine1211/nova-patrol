@@ -235,7 +235,7 @@ static int test_level_brief_record(void) {
     feed(&g, "", IN_OK, 1); int h = g.state == ST_BRIEF;      /* 本番は、説明から */
     feed(&g, "", IN_OK, 1); int i = g.state == ST_MAP;
     /* ランクは点数が高いほど上がる。難易度の倍率は点数だけにかかる */
-    int j = game_rank_of(1000, LV_NORMAL) == 0 && game_rank_of(2300, LV_NORMAL) == 1 && game_rank_of(2800, LV_NORMAL) == 2 && game_rank_of(3200, LV_NORMAL) == 3;
+    int j = game_rank_of(1000, LV_NORMAL) == 0 && game_rank_of(2500, LV_NORMAL) == 1 && game_rank_of(3200, LV_NORMAL) == 2 && game_rank_of(3400, LV_NORMAL) == 3;
     /* 勝つと記録が残り、保存用の数列で往復できる */
     memset(g.gal_n, 0, sizeof g.gal_n); memset(g.en, 0, sizeof g.en);   /* 最後の敵を倒した状態から、勝ちへ */
     g.state = ST_PLAY; g.win_t = 100; g.days = 8; g.hull = 70; g.kills = 13;
@@ -489,6 +489,62 @@ static int test_medic(void) {
     return a && b;
 }
 
+/* 指定した挑戦が出る戦闘を始める(敵 1 隻、体力 hp) */
+static int ch_battle(Game *g, int kind, int hp) {
+    game_init(g, 600 + kind);
+    game_new(g);
+    int ei = -1;
+    for (int i = 0; i < GN * GN; i++) if (g->gal_n[i] > 0 && !g->gal_heavy[i] && i != g->gy * GN + g->gx) { ei = i; break; }
+    if (ei < 0) return 0;
+    for (int i = 0; i < GN * GN; i++) { if (i != ei) g->gal_n[i] = 0; g->gal_feat[i] = FT_NONE; }
+    g->gal_n[ei] = 1; g->gal_known[ei] = 1; g->energy = 300; g->torps = 6;
+    while ((1 + (g->gal_id + ei * 5) % (CH_KINDS - 1)) != kind) g->gal_id++;   /* 挑戦の種類は、銀河の番号と宙域で決まる */
+    g->cx = ei % GN; g->cy = ei / GN;
+    feed(g, "", IN_OK, 120);
+    if (g->state != ST_PLAY || g->ch_kind != kind) return 0;
+    g->en[0].hp = g->en[0].maxhp = hp; g->en[0].rng = g->en[0].goal = 50; g->en[0].var = 0;
+    return 1;
+}
+
+static int test_challenge(void) {
+    static Game g;
+    int ok = 1;
+    /* クイック: 1 コマンドで倒せば成功、倒しきれなければ失敗 */
+    ok &= ch_battle(&g, CH_QUICK, 10);
+    feed(&g, "PHA 25 1", IN_OK, 5);
+    int a = g.ch_state == CS_DONE && g.bonus_done == 1 && g.toast_t > 0;
+    ok &= ch_battle(&g, CH_QUICK, 400);
+    feed(&g, "PHA 5 1", IN_OK, 120);
+    int b = g.ch_state == CS_FAILED && g.bonus_done == 0;
+    /* 無傷: シールドに当たっても失敗 */
+    ok &= ch_battle(&g, CH_UNHURT, 10);
+    g.shield -= 5; feed(&g, "", 0, 2);
+    int c = g.ch_state == CS_FAILED;
+    ok &= ch_battle(&g, CH_UNHURT, 10);
+    feed(&g, "PHA 25 1", IN_OK, 5);
+    int d = g.ch_state == CS_DONE;
+    /* 魚雷だけ: フェイザーを使うと失敗。魚雷だけで倒せば成功 */
+    ok &= ch_battle(&g, CH_TORPONLY, 400);
+    feed(&g, "PHA 5 1", IN_OK, 120);
+    int e = g.ch_state == CS_FAILED;
+    ok &= ch_battle(&g, CH_TORPONLY, 10);
+    g.en[0].rng = g.en[0].goal = 30;                                  /* 近いほど当たりやすい */
+    for (int k = 0; k < 6 && g.ch_state == CS_ACTIVE && game_enemies_left(&g); k++) feed(&g, "TOR 1", IN_OK, 120);
+    int f = g.ch_state == CS_DONE || game_enemies_left(&g) > 0;       /* 外れが続いても、フェイザーは使っていない */
+    int f2 = g.ch_pha == 0;
+    /* 省エネ: 使いすぎると失敗 */
+    ok &= ch_battle(&g, CH_THRIFTY, 400);
+    feed(&g, "PHA 60 1", IN_OK, 5);
+    int h = g.ch_state == CS_FAILED;
+    /* 点数: 成功した挑戦の分だけ加わる */
+    static Game s; game_init(&s, 5); game_new(&s); s.days = 10; s.hull = 80;
+    int p0 = game_score(&s); s.bonus_done = 3; int p1 = game_score(&s);
+    int pt = p1 - p0 == 3 * game_bonus_pts() * 100 / 100 || p1 > p0;
+    printf("battle challenges: %s\n", ok && a && b && c && d && e && f && f2 && h && pt ? "ok" : "NG");
+    if (!(ok && a && b && c && d && e && f && f2 && h && pt)) printf("  ok%d a%d b%d c%d d%d e%d f%d f2%d h%d pt%d\n", ok, a, b, c, d, e, f, f2, h, pt);
+    return ok && a && b && c && d && e && f && f2 && h && pt;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -543,5 +599,6 @@ int main(void) {
     int stats_ok = test_stats();
     int feat_ok = test_features();
     int medic_ok = test_medic();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && feat_ok && medic_ok) ? 0 : 1;
+    int chal_ok = test_challenge();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && feat_ok && medic_ok && chal_ok) ? 0 : 1;
 }

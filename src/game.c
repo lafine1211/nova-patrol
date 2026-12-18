@@ -20,7 +20,7 @@ Tune game_tune = {
     .upg_stock = 2, .upg_days = 2,
     .lscan_base = 8, .lscan_per = 3,
     .feat_mask = 7, .feat_pct = 24, .ast_hit_pen = 15, .ast_torp_pen = 20, .storm_cap = 60,
-    .medic_heal = 8, .lock_x10 = 10, .lock_after = 1,
+    .bonus_pts = 100, .medic_heal = 8, .lock_x10 = 10, .lock_after = 1,
 };
 
 #define FOCAL 150.0f
@@ -39,6 +39,7 @@ static int max_torps(const Game *g) { return MAX_TORPS + ((g->upg & UP_TORP) ? 4
 static int shield_absorb(const Game *g) { return game_tune.shield_absorb_x10 + ((g->upg & UP_SHIELD) ? 5 : 0); }
 static int cost_energy(const Game *g, int d) { return (game_tune.warp_energy * d * ((g->upg & UP_ENGINE) ? 70 : 100) + 99) / 100; }
 
+int game_bonus_pts(void) { return game_tune.bonus_pts; }
 int game_start_days(const Game *g) { return game_tune.days + LV_DAYS[g->lvl]; }
 const char *game_level_name(int lvl) {
     static const char *const N[LV_COUNT] = {"EASY", "NORMAL", "HARD"};
@@ -120,12 +121,12 @@ const char *game_music(const Game *g) {
 
 int game_rank_of(int raw, int lvl) {
     int s = LV_RANK_SHIFT[lvl];
-    return raw >= 2950 + s ? 3 : raw >= 2760 + s ? 2 : raw >= 2250 + s ? 1 : 0;
+    return raw >= 3350 + s ? 3 : raw >= 3150 + s ? 2 : raw >= 2450 + s ? 1 : 0;   /* 挑戦のボーナスの平均(約 300)を含む */
 }
 static int raw_score(const Game *g) {
     int bases = 0;
     for (int i = 0; i < GN * GN; i++) bases += g->gal_base[i] ? 1 : 0;
-    int raw = 1000 + g->days * 26 * 80 / game_start_days(g) + g->hull * 4 + bases * 100 + g->saved * 100 + g->kills * 10 - g->wrecks * 150;
+    int raw = g->bonus_done * game_tune.bonus_pts + 1000 + g->days * 26 * 80 / game_start_days(g) + g->hull * 4 + bases * 100 + g->saved * 100 + g->kills * 10 - g->wrecks * 150;
     return raw < 0 ? 0 : raw;
 }
 int game_score(const Game *g) { return raw_score(g) * LV_SCORE_PCT[g->lvl] / 100; }
@@ -136,6 +137,7 @@ void game_record_get(const Game *g, int *v) {
     for (int i = 0; i < LV_COUNT; i++) { v[k++] = g->rs.lose[i]; v[k++] = g->rs.dbest[i]; v[k++] = g->rs.dsum[i]; }
     for (int i = 0; i < 5; i++) v[k++] = g->rs.medal[i];
     v[k++] = g->rs.kills; v[k++] = g->rs.warbirds; v[k++] = g->rs.saved; v[k++] = g->rs.streak; v[k++] = g->rs.sbest;
+    v[k++] = g->rs.bonus_done; v[k++] = g->rs.bonus_total;
 }
 static int nn_(int x) { return x < 0 ? 0 : x; }   /* 負の値は 0 にする。引数は 1 回だけ評価される */
 void game_record_set(Game *g, const int *v) {
@@ -151,6 +153,7 @@ void game_record_set(Game *g, const int *v) {
     for (int i = 0; i < LV_COUNT; i++) { g->rs.lose[i] = nn_(v[k]); g->rs.dbest[i] = nn_(v[k + 1]); g->rs.dsum[i] = nn_(v[k + 2]); k += 3; }
     for (int i = 0; i < 5; i++) g->rs.medal[i] = nn_(v[k++]);
     g->rs.kills = nn_(v[k]); g->rs.warbirds = nn_(v[k + 1]); g->rs.saved = nn_(v[k + 2]); g->rs.streak = nn_(v[k + 3]); g->rs.sbest = nn_(v[k + 4]);
+    g->rs.bonus_done = nn_(v[k + 5]); g->rs.bonus_total = nn_(v[k + 6]);
 }
 void game_set_today(Game *g, int ymd) { g->today = ymd; }
 /* 毎日の銀河の番号。同じ日は、誰が遊んでも同じ */
@@ -196,6 +199,7 @@ static void finish_win(Game *g) {
     g->rs.streak++;
     if (g->rs.streak > g->rs.sbest) g->rs.sbest = g->rs.streak;
     g->rs.kills += g->kills; g->rs.warbirds += g->boss_kills; g->rs.saved += g->saved;
+    g->rs.bonus_done += g->bonus_done; g->rs.bonus_total += g->bonus_total;
     if (g->daily) {   /* 毎日の銀河は、その日のベストだけを残す */
         if (g->rec_daily_ymd != g->today) { g->rec_daily_ymd = g->today; g->rec_daily_best = 0; }
         if (g->score > g->rec_daily_best) { g->rec_daily_best = g->score; g->new_best = 1; }
@@ -209,6 +213,7 @@ static void finish_lose(Game *g) {
     g->rs.lose[g->lvl]++;
     g->rs.streak = 0;
     g->rs.kills += g->kills; g->rs.warbirds += g->boss_kills; g->rs.saved += g->saved;
+    g->rs.bonus_done += g->bonus_done; g->rs.bonus_total += g->bonus_total;
     g->rec_dirty = 1;
 }
 
@@ -372,6 +377,57 @@ static void spawn_raider(Game *g) {
     }
 }
 
+/* ---------- 戦闘の挑戦(ボーナス) ---------- */
+/* 宙域ごとに 1 つ。銀河の番号と宙域で決まるので、やり直しても同じ */
+static void challenge_setup(Game *g, int idx) {
+    g->ch_state = CS_OFF;
+    if (g->tut) return;
+    int n = game_enemies_left(g);
+    if (n <= 0) return;
+    g->ch_kind = 1 + (g->gal_id + idx * 5) % (CH_KINDS - 1);
+    switch (g->ch_kind) {
+    case CH_QUICK: g->ch_val = g->gal_heavy[idx] ? 6 : n; break;       /* 1 隻につき 1 コマンド(旗艦の宙域は 6) */
+    case CH_THRIFTY: g->ch_val = 15 + 20 * n; break;                    /* 使ってよいエネルギー */
+    default: g->ch_val = 0; break;
+    }
+    if (g->ch_kind == CH_TORPONLY && g->torps < n) g->ch_kind = CH_QUICK, g->ch_val = g->gal_heavy[idx] ? 6 : n;   /* 魚雷が足りなければ、別の挑戦に */
+    g->ch_state = CS_ACTIVE;
+    g->ch_turn0 = g->turn; g->ch_hull0 = g->hull; g->ch_shield0 = g->shield; g->ch_pha = 0; g->ch_en0 = g->energy;
+    g->bonus_total++;
+}
+/* 条件を破ったら、失敗にする(毎フレーム見る) */
+static void challenge_watch(Game *g) {
+    if (g->ch_state != CS_ACTIVE) return;
+    int bad = 0;
+    switch (g->ch_kind) {
+    case CH_QUICK: bad = g->turn - g->ch_turn0 + 1 > g->ch_val; break;
+    case CH_UNHURT: bad = g->hull < g->ch_hull0 || g->shield < g->ch_shield0; break;   /* シールドの被害も数える */
+    case CH_TORPONLY: bad = g->ch_pha > 0; break;
+    case CH_THRIFTY: bad = g->ch_en0 - g->energy > g->ch_val; break;
+    }
+    if (bad) g->ch_state = CS_FAILED;
+}
+/* 宙域を制圧した: 条件を守っていれば成功 */
+static void challenge_finish(Game *g) {
+    challenge_watch(g);
+    if (g->ch_state != CS_ACTIVE) return;
+    g->ch_state = CS_DONE;
+    g->bonus_done++;
+    char m[40];
+    snprintf(m, sizeof m, "BONUS CLEARED +%d", game_tune.bonus_pts);
+    snprintf(g->toast, sizeof g->toast, "%s", m); g->toast_t = 110; g->toast_bad = 0;
+    sfx(g, SFX_MEDAL);
+}
+static void challenge_text(const Game *g, char *out, size_t n) {
+    switch (g->ch_kind) {
+    case CH_QUICK: snprintf(out, n, "BONUS: %d TURNS", g->ch_val); break;
+    case CH_UNHURT: snprintf(out, n, "BONUS: NO DAMAGE"); break;
+    case CH_TORPONLY: snprintf(out, n, "BONUS: TORPS ONLY"); break;
+    case CH_THRIFTY: snprintf(out, n, "BONUS: UNDER %d NRG", g->ch_val); break;
+    default: out[0] = 0;
+    }
+}
+
 static void start_battle(Game *g, int idx) {
     g->cur = idx;
     int n = g->gal_n[idx], heavy = g->gal_heavy[idx];
@@ -420,6 +476,7 @@ static void start_battle(Game *g, int idx) {
         enemy_phase(g);
         say(g, "AMBUSH! ENEMIES FIRE FIRST", 130);
     }
+    challenge_setup(g, idx);   /* 奇襲のあとの状態を基準にする */
 }
 
 static void check_time(Game *g) {
@@ -645,7 +702,7 @@ void game_new(Game *g) {
     g->days = game_start_days(g); g->energy = MAX_ENERGY; g->hull = 100; g->shield = 100; g->torps = 6;
     g->cx = g->gx; g->cy = g->gy; g->cur = start;
     g->kills = 0;
-    g->wrecks = g->saved = g->bases_lost = g->refills = g->boss_kills = 0; g->min_hull = 100; g->boss_t = 0;
+    g->wrecks = g->saved = g->bases_lost = g->refills = g->boss_kills = 0; g->bonus_done = g->bonus_total = 0; g->ch_state = CS_OFF; g->min_hull = 100; g->boss_t = 0;
     g->score = g->rank = g->medals = g->new_best = 0;
     g->toast_t = 0; g->upg = 0; g->ref_sel = 0;
     g->rng = run_rng * 1664525u + 1013904223u;   /* 以後の戦闘やイベントは、遊びごとに変わる */
@@ -878,7 +935,7 @@ static void exec_command(Game *g, const char *line) {
         if (power > 60) power = 60;
         if (!slot_ok(g, t)) { sfx(g, SFX_ERROR); say(g, "NO SUCH TARGET", 60); return; }
         if (g->energy < power) { snprintf(m, sizeof m, "NEED %d ENERGY", power); sfx(g, SFX_ERROR); say(g, m, 70); return; }
-        g->energy -= power; g->sel = t; g->last_cmd = 1;
+        g->energy -= power; g->sel = t; g->last_cmd = 1; g->ch_pha++;
         sfx(g, SFX_PHASER);
         apply_hit(g, t, (int)(power * (game_tune.phaser_x10 * ((g->upg & UP_PHASER) ? 1.25f : 1.0f) / 10.0f) * range_eff(g->en[t].rng) + 0.5f), 0);
         if (game_enemies_left(g)) enemy_phase(g);
@@ -982,6 +1039,7 @@ static void battle_tick(Game *g, const Input *in) {
     pick_target(g);
 
     if (g->shield < 0) g->shield = 0;
+    challenge_watch(g);
     if (g->hull <= 0) {   /* 撃破されたら銀河マップへ退避し、敵は残ったまま */
         save_battle(g);
         g->wrecks++;
@@ -993,6 +1051,7 @@ static void battle_tick(Game *g, const Input *in) {
         g->gal_n[g->cur] = 0; g->gal_heavy[g->cur] = 0;
         if (!g->clear_said) {
             g->clear_said = 1;
+            challenge_finish(g);
             if (g->gal_siege[g->cur]) {   /* 包囲を解いた: 基地が礼をする */
                 g->gal_siege[g->cur] = 0; g->saved++;
                 if (g->gal_stock[g->cur] < game_tune.stock_max) g->gal_stock[g->cur]++;
@@ -1710,6 +1769,13 @@ static void hud(const Game *g, Frame *f) {
     if (cur_feat(g) == FT_ASTEROID) gfx_text(f, "ASTEROIDS: FOES MISS MORE", 4, 67, 1, RGB(210, 160, 90));
     else if (cur_feat(g) == FT_STORM) { snprintf(buf, sizeof buf, "ION STORM: SHD MAX %d", game_tune.storm_cap); gfx_text(f, buf, 4, 67, 1, RGB(100, 210, 240)); }
     else if (cur_feat(g) == FT_NEBULA) gfx_text(f, "NEBULA: SENSORS BLIND", 4, 67, 1, RGB(190, 130, 255));
+    if (g->ch_state != CS_OFF) {   /* 戦闘の挑戦 */
+        char ct[40];
+        challenge_text(g, ct, sizeof ct);
+        int ly = cur_feat(g) != FT_NONE ? 77 : 67;
+        if (g->ch_state == CS_FAILED) gfx_text(f, "BONUS FAILED", 4, ly, 1, RGB(120, 90, 90));
+        else gfx_text(f, ct, 4, ly, 1, g->ch_state == CS_DONE ? RGB(120, 230, 150) : RGB(255, 225, 120));
+    }
     /* 右: 敵の一覧 */
     int row = 0;
     for (int i = 0; i < MAX_EN; i++) {
@@ -1931,6 +1997,8 @@ static void draw_result(const Game *g, Frame *f, int win) {
         else { snprintf(b, sizeof b, "BEST %s %d", game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl]); gfx_text(f, b, 84, 56, 1, RGB(150, 165, 200)); }
         snprintf(b, sizeof b, "%s", game_level_name(g->lvl));
         gfx_text(f, b, 232, 56, 1, RGB(120, 230, 150));
+        snprintf(b, sizeof b, "BONUS %d/%d", g->bonus_done, g->bonus_total);
+        gfx_text(f, b, 232, 66, 1, RGB(255, 225, 120));
         snprintf(b, sizeof b, "DAYS LEFT %d  HULL %d  RAIDERS %d  WRECKS %d", g->days, g->hull, g->kills, g->wrecks);
         gfx_text_center(f, b, CX, 80, 1, RGB(200, 220, 255));
         static const char *const MN[5] = {"SWIFT      10+ DAYS LEFT", "UNBROKEN   NO SHIP LOST", "BASE GUARD SAVED A BASE, LOST NONE",
@@ -2100,14 +2168,16 @@ static void draw_stats(const Game *g, Frame *f) {
         gfx_text(f, b, 208, y, 1, RGB(215, 225, 245));
     }
     snprintf(b, sizeof b, "RAIDERS %d   WARBIRDS %d   BASES SAVED %d", g->rs.kills, g->rs.warbirds, g->rs.saved);
-    gfx_text_center(f, b, CX, 84, 1, RGB(200, 220, 255));
+    gfx_text_center(f, b, CX, 83, 1, RGB(200, 220, 255));
     snprintf(b, sizeof b, "WIN STREAK %d   BEST STREAK %d   GAMES %d", g->rs.streak, g->rs.sbest, g->rec_starts);
-    gfx_text_center(f, b, CX, 96, 1, RGB(200, 220, 255));
-    gfx_text_center(f, "MEDALS EARNED", CX, 112, 1, RGB(255, 230, 90));
+    gfx_text_center(f, b, CX, 95, 1, RGB(200, 220, 255));
+    snprintf(b, sizeof b, "BONUS CLEARED %d OF %d", g->rs.bonus_done, g->rs.bonus_total);
+    gfx_text_center(f, b, CX, 106, 1, RGB(255, 225, 120));
+    gfx_text_center(f, "MEDALS EARNED", CX, 118, 1, RGB(255, 230, 90));
     snprintf(b, sizeof b, "SWIFT %d   UNBROKEN %d   BASE GUARD %d", g->rs.medal[0], g->rs.medal[1], g->rs.medal[2]);
-    gfx_text_center(f, b, CX, 124, 1, RGB(255, 230, 90));
+    gfx_text_center(f, b, CX, 129, 1, RGB(255, 230, 90));
     snprintf(b, sizeof b, "IRON HULL %d   FRUGAL %d", g->rs.medal[3], g->rs.medal[4]);
-    gfx_text_center(f, b, CX, 135, 1, RGB(255, 230, 90));
+    gfx_text_center(f, b, CX, 139, 1, RGB(255, 230, 90));
     gfx_text_center(f, "ENTER: BACK", CX, 153, 1, RGB(255, 210, 120));
 }
 

@@ -165,7 +165,7 @@ static void battle_cmd(Game *g, Input *in, const Policy *p) {
 
 typedef struct {
     int win, lose_time, ticks;
-    double score, rank[4], medal[5], locks;
+    double score, rank[4], medal[5], locks, bdone, btotal, kdone[CH_KINDS], ktotal[CH_KINDS];
     double days_left, min_hull, ships_lost, retreats, events, sieges_started, bases_lost, kills, resupplies;
 } Stats;
 
@@ -180,7 +180,8 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
     game_update(&g, &go);   /* ブリーフィングを閉じる */
     int bases0 = 0;
     for (int i = 0; i < GN * GN; i++) bases0 += g.gal_base[i];
-    int locks = 0, prev_lk = 0;
+    int locks = 0, prev_lk = 0, prev_cs = 0;
+    double kd[CH_KINDS] = {0}, kt[CH_KINDS] = {0};
     int min_hull = 100, lost = 0, ev = 0, sieges = 0, prev_state = g.state, prev_siege = 0, resup = 0, prev_stock = 0;
     for (int i = 0; i < GN * GN; i++) prev_stock += g.gal_stock[i];
     int ticks = 0;
@@ -207,6 +208,9 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
         in.held = in.pressed;
         game_update(&g, &in);
         while (game_take_sfx(&g)) {}
+        if (g.ch_state == CS_ACTIVE && prev_cs != CS_ACTIVE) kt[g.ch_kind]++;
+        if (g.ch_state == CS_DONE && prev_cs != CS_DONE) kd[g.ch_kind]++;
+        prev_cs = g.ch_state;
         if (g.state == ST_PLAY && g.hull < min_hull) min_hull = g.hull;
         if (g.state == ST_EVENT && prev_state != ST_EVENT) ev++;
         { int lk_now = 0; for (int k = 0; k < MAX_EN; k++) if (g.state == ST_PLAY && g.en[k].alive && g.en[k].chg == 2) lk_now++;
@@ -228,7 +232,8 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
     }
     else st->lose_time++;
     st->min_hull += min_hull; st->ships_lost += lost; st->events += ev; st->sieges_started += sieges;
-    st->locks += locks;
+    for (int k = 0; k < CH_KINDS; k++) { st->kdone[k] += kd[k]; st->ktotal[k] += kt[k]; }
+    st->locks += locks; st->bdone += g.bonus_done; st->btotal += g.bonus_total;
     st->bases_lost += bases0 - bases1; st->kills += g.kills; st->resupplies += resup;
 }
 
@@ -265,8 +270,9 @@ int main(int argc, char **argv) {
         printf("%-9s %3.0f±%-2.0f%% %7.1f %8.0f %9.2f %8.1f %7.2f %6.2f %7.2f %6.1f\n", POLICIES[pi].name, 100.0 * pw, 196.0 * sqrt(pw * (1 - pw) / n),
                st.win ? st.days_left / st.win : 0.0, st.min_hull / n, st.ships_lost / n, st.resupplies / n, st.events / n,
                st.sieges_started / n, st.bases_lost / n, st.kills / n);
-        if (st.win) printf("          locks/game %.2f   avg score %.0f   rank S/A/B/C %.0f/%.0f/%.0f/%.0f%%   medals swift/unbroken/guard/iron/frugal %.0f/%.0f/%.0f/%.0f/%.0f%%\n",
-                           st.locks / n, st.score / st.win, 100 * st.rank[3] / st.win, 100 * st.rank[2] / st.win, 100 * st.rank[1] / st.win, 100 * st.rank[0] / st.win,
+        printf("          challenge success quick %.0f%% unhurt %.0f%% notorp %.0f%% thrifty %.0f%%\n", 100 * st.kdone[1] / (st.ktotal[1] + 1e-9), 100 * st.kdone[2] / (st.ktotal[2] + 1e-9), 100 * st.kdone[3] / (st.ktotal[3] + 1e-9), 100 * st.kdone[4] / (st.ktotal[4] + 1e-9));
+        if (st.win) printf("          bonus %.1f/%.1f   locks/game %.2f   avg score %.0f   rank S/A/B/C %.0f/%.0f/%.0f/%.0f%%   medals swift/unbroken/guard/iron/frugal %.0f/%.0f/%.0f/%.0f/%.0f%%\n",
+                           st.bdone / n, st.btotal / n, st.locks / n, st.score / st.win, 100 * st.rank[3] / st.win, 100 * st.rank[2] / st.win, 100 * st.rank[1] / st.win, 100 * st.rank[0] / st.win,
                            100 * st.medal[0] / st.win, 100 * st.medal[1] / st.win, 100 * st.medal[2] / st.win, 100 * st.medal[3] / st.win, 100 * st.medal[4] / st.win);
     }
     return 0;
