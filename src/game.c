@@ -2093,8 +2093,11 @@ static void render_map(const Game *g, Frame *f) {
         gfx_text(f, T("U: STARBASE REFIT"), rx, 92, 1, RGB(120, 230, 150));
     if (!g->tut && g->msg_t <= 0) {   /* 勲章をいま狙えているか(金色が点灯)。知らせが出ている間は、重なるので隠す */
         static const char *const TAG[5] = {"SW", "UN", "BG", "IH", "FR"};
-        gfx_text(f, T("MEDALS"), rx, 121, 1, RGB(185, 200, 235));
-        for (int i = 0; i < 5; i++) gfx_text(f, T(TAG[i]), rx + 46 + i * 24, 121, 1, (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110));
+        const char *lab = T("MEDALS");
+        int lw = gfx_text_width(lab, 1), tw = 0;
+        for (int i = 0; i < 5; i++) { int w = gfx_text_width(T(TAG[i]), 1); if (w > tw) tw = w; }
+        gfx_text(f, lab, rx, 121, 1, RGB(185, 200, 235));
+        for (int i = 0; i < 5; i++) gfx_text(f, T(TAG[i]), rx + lw + 8 + i * (tw + 7), 121, 1, (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110));
     }
     buttons(g, f);
 }
