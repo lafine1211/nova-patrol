@@ -90,6 +90,12 @@ def main():
     if not ok:
         print("NG")
         return 1
+    expected = render_lang_header([(k, ja[k]) for k in keys])
+    current = open(os.path.join(ROOT, "src", "lang_ja.h"), encoding="utf-8").read()
+    if current != expected and not any(a.endswith(".bdf") for a in args):   # 作り直すときは、古くてよい
+        print("src/lang_ja.h が古い。python3 tools/make_lang.py <misaki_gothic.bdf> で作り直す")
+        print("NG")
+        return 1
     print("lang check: ok (%d strings)" % len(keys))
     bdf = next((a for a in args if a.endswith(".bdf")), None)
     if not bdf:
@@ -103,11 +109,7 @@ def main():
         print("美咲フォントにない文字:", "".join(lack))
         return 1
     with open(os.path.join(ROOT, "src", "lang_ja.h"), "w", encoding="utf-8") as f:
-        f.write("/* tools/make_lang.py が作る。直接は編集しない(翻訳は tools/lang_ja.py) */\n")
-        f.write("static const Tr TR_JA[] = {\n")
-        for k, v in pairs:
-            f.write("    {%s, %s},\n" % (cstr(k), cstr(v)))
-        f.write("};\n#define TR_JA_N %d\n" % len(pairs))
+        f.write(render_lang_header(pairs))
     with open(os.path.join(ROOT, "src", "font_ja.h"), "w", encoding="utf-8") as f:
         f.write("/* tools/make_lang.py が作る。美咲フォント(© 2002-2021 Num Kadoma)の、使う文字だけ。ライセンスは assets/font/misaki-LICENSE.txt */\n")
         f.write("#define FJ_N %d\n" % len(chars))
@@ -118,6 +120,14 @@ def main():
         f.write("};\n")
     print("wrote src/lang_ja.h (%d), src/font_ja.h (%d chars)" % (len(pairs), len(chars)))
     return 0
+
+
+def render_lang_header(pairs):
+    out = ["/* tools/make_lang.py が作る。直接は編集しない(翻訳は tools/lang_ja.py) */\n", "static const Tr TR_JA[] = {\n"]
+    for k, v in pairs:
+        out.append("    {%s, %s},\n" % (cstr(k), cstr(v)))
+    out.append("};\n#define TR_JA_N %d\n" % len(pairs))
+    return "".join(out)
 
 
 def cstr(s):

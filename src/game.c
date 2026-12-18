@@ -1772,6 +1772,7 @@ static void draw_world(const Game *g, Frame *f, float streak) {
     }
 }
 
+static void draw_msg(Frame *f, const char *m, int cx, int y, uint16_t col);
 static void hud(const Game *g, Frame *f) {
     Cam cam = make_cam(g);
     char buf[160];
@@ -1845,7 +1846,7 @@ static void hud(const Game *g, Frame *f) {
             if (lock) gfx_text_center(f, T("LOCKED ON: EVADE WITH EVA"), CX, 103, 1, RGB(255, 200, 90));
         }
     }
-    if (g->msg_t > 0) gfx_text_center(f, g->msg, CX, 113, 1, RGB(255, 245, 160));
+    if (g->msg_t > 0) draw_msg(f, g->msg, CX, 111, RGB(255, 245, 160));
     /* コマンド行 */
     gfx_rect(f, 0, 125, SCR_W, 15, RGB(8, 10, 22));
     gfx_rect(f, 0, 125, SCR_W, 1, RGB(60, 90, 140));
@@ -1861,9 +1862,9 @@ static void hud(const Game *g, Frame *f) {
 static void overlay(Frame *f, const char *t1, const char *t2, const char *t3) {
     gfx_rect(f, 40, 36, 240, 66, RGB(6, 10, 26));
     gfx_frame_rect(f, 40, 36, 240, 66, RGB(110, 140, 220));
-    gfx_text_center(f, t1, CX, 46, 2, RGB(255, 255, 255));
-    gfx_text_center(f, t2, CX, 70, 1, RGB(200, 220, 255));
-    gfx_text_center(f, t3, CX, 84, 1, RGB(255, 210, 120));
+    gfx_read_center(f, t1, CX, 44, 18, RGB(255, 255, 255));
+    gfx_read_center(f, t2, CX, 68, 12, RGB(200, 220, 255));
+    gfx_read_center(f, t3, CX, 84, 12, RGB(255, 210, 120));
 }
 
 static const char *const TUT_TEXT[TUT_LAST + 1] = {
@@ -1883,21 +1884,107 @@ static const char *const TUT_TEXT[TUT_LAST + 1] = {
     "TUTORIAL COMPLETE|PRESS ENTER FOR TITLE",
 };
 
-static void draw_banner(Frame *f, const char *text, int bx, int y, int bw) {
-    char line[3][128];
-    int n = 0, len = 0;
+/* UTF-8 の 1 文字の長さ(バイト) */
+static int u8len(const char *s) {
+    unsigned char c = (unsigned char)*s;
+    return c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 1;
+}
+
+/* 行頭に来てはいけない記号(句読点、閉じ括弧、感嘆符など)か */
+static int no_break_before(const char *s) {
+    static const char *const NB[] = {"。", "、", "，", "．", "」", "』", "）", "！", "？", "：", "・", "ー", "ぁ", "ぃ", "ぅ", "ぇ", "ぉ", "っ", "ゃ", "ゅ", "ょ", "!", "?", ":", ".", ",", 0};
+    for (int i = 0; NB[i]; i++) if (!strncmp(s, NB[i], strlen(NB[i]))) return 1;
+    return 0;
+}
+
+/* 文を、幅 avail(px)に収めて折り返す。半角はスペースで、全角はどこでも折る。行数を返す。文字の大きさは px */
+static int wrap_text(const char *s, int avail, int px, char out[][160], int maxlines) {
+    int n = 0, len = 0, last_space = -1;
+    out[0][0] = 0;
+    while (*s) {
+        int cl = u8len(s);
+        if (len + cl >= 159) break;
+        memcpy(out[n] + len, s, (size_t)cl);
+        out[n][len + cl] = 0;
+        if (gfx_read_width(out[n], px) > avail && len > 0 && !no_break_before(s)) {   /* はみ出す: ここで折る(行頭に来てはいけない記号は、はみ出させる) */
+            int brk = len;
+            int ascii = (unsigned char)*s < 0x80 && *s != ' ';
+            if (ascii && last_space > 0) brk = last_space;
+            char rest[160];
+            int carry = len - (brk == last_space && ascii ? brk + 1 : brk);
+            if (carry < 0) carry = 0;
+            memcpy(rest, out[n] + len - carry, (size_t)carry);
+            rest[carry] = 0;
+            out[n][brk] = 0;
+            if (++n >= maxlines) return n;
+            memcpy(out[n], rest, (size_t)carry + 1);
+            len = carry;
+            last_space = -1;
+            memcpy(out[n] + len, s, (size_t)cl);
+            out[n][len + cl] = 0;
+        }
+        if (*s == ' ') last_space = len;
+        len += cl;
+        s += cl;
+    }
+    return n + 1;
+}
+
+/* 看板。text は '|' で段落に分ける(先頭の段落が見出し)。幅に収まれば、大きな文字で折り返し、収まらなければ、小さい文字で 1 段落 1 行。
+   footer があれば、箱の下に 1 行足す。箱の位置と高さを返す */
+static void draw_banner_ex(Frame *f, const char *text, int bx, int y, int bw, int maxh, const char *footer, int *out_y, int *out_h) {
+    char para[4][160];
+    int np = 0, len = 0;
     for (const char *p = text; ; p++) {
         if (*p == '|' || *p == 0) {
-            line[n][len] = 0;
-            if (++n >= 3 || *p == 0) break;
+            para[np][len] = 0;
+            if (++np >= 4 || *p == 0) break;
             len = 0;
-        } else if (len < 126) line[n][len++] = *p;
+        } else if (len < 158) para[np][len++] = *p;
     }
-    int h = n * 10 + 8;
+    const int px = gfx_ttf_ready() ? 13 : 16;   /* アウトラインフォントがなければ、ビットマップの 2 倍 */
+    const int pitch = gfx_read_line_h(px);
+    static char lines[12][160];
+    int owner[12], nl = 0;
+    for (int k = 0; k < np && nl < 12; k++) {
+        static char tmp[8][160];
+        int m = wrap_text(para[k], bw - 16, px, tmp, 8);
+        for (int a = 0; a < m && nl < 12; a++) { memcpy(lines[nl], tmp[a], 160); owner[nl++] = k; }
+    }
+    int foot = footer ? 12 : 0;
+    int h2 = nl * pitch + 10 + foot;
+    if (h2 <= maxh) {
+        int by = y;
+        if (by + h2 > 138) by = 138 - h2;
+        if (by < 6) by = 6;
+        gfx_rect(f, bx, by, bw, h2, RGB(8, 12, 30));
+        gfx_frame_rect(f, bx, by, bw, h2, RGB(110, 210, 255));
+        for (int i = 0; i < nl; i++)
+            gfx_read_center(f, lines[i], bx + bw / 2, by + 5 + i * pitch, px, owner[i] == 0 ? RGB(255, 245, 160) : RGB(228, 234, 250));
+        if (footer) gfx_read_center(f, footer, bx + bw / 2, by + h2 - 13, 11, RGB(255, 210, 120));
+        if (out_y) *out_y = by;
+        if (out_h) *out_h = h2;
+        return;
+    }
+    int n = np > 3 ? 3 : np;
+    int h = n * 10 + 8 + foot;
     gfx_rect(f, bx, y, bw, h, RGB(8, 12, 30));
     gfx_frame_rect(f, bx, y, bw, h, RGB(110, 210, 255));   /* カーソルの黄色と区別する */
     for (int i = 0; i < n; i++)
-        gfx_text_center(f, line[i], bx + bw / 2, y + 5 + i * 10, 1, i == 0 ? RGB(255, 245, 160) : RGB(215, 225, 245));
+        gfx_text_center(f, para[i], bx + bw / 2, y + 5 + i * 10, 1, i == 0 ? RGB(255, 245, 160) : RGB(215, 225, 245));
+    if (footer) gfx_text_center(f, footer, bx + bw / 2, y + h - 11, 1, RGB(255, 210, 120));
+    if (out_y) *out_y = y;
+    if (out_h) *out_h = h;
+}
+static void draw_banner(Frame *f, const char *text, int bx, int y, int bw, int maxh) {
+    draw_banner_ex(f, text, bx, y, bw, maxh, 0, 0, 0);
+}
+
+/* 1 行の知らせ: 幅に収まる最大の大きさ(13 → 11)で、中央に描く */
+static void draw_msg(Frame *f, const char *m, int cx, int y, uint16_t col) {
+    int px = 13;
+    if (gfx_read_width(m, px) > 308) px = 11;
+    gfx_read_center(f, m, cx, y, px, col);
 }
 
 static void bar2(Frame *f, int x, int y, int w, int v, int vmax, uint16_t col, const char *label) {
@@ -2001,7 +2088,7 @@ static void render_map(const Game *g, Frame *f) {
         gfx_text(f, T("BASE STOCK IS LIMITED. EACH"), rx, 103, 1, RGB(160, 180, 220));
         gfx_text(f, T("REFILL USES ONE"), rx, 112, 1, RGB(160, 180, 220));
     }
-    if (g->msg_t > 0) gfx_text_center(f, g->msg, SCR_W / 2, 130, 1, RGB(255, 245, 160));
+    if (g->msg_t > 0) draw_msg(f, g->msg, SCR_W / 2, 126, RGB(255, 245, 160));
     if (!g->tut && g->gal_base[g->gy * GN + g->gx] && g->upg != UP_ALL && g->gal_stock[g->gy * GN + g->gx] >= game_tune.upg_stock)
         gfx_text(f, T("U: STARBASE REFIT"), rx, 92, 1, RGB(120, 230, 150));
     if (!g->tut) {   /* 勲章をいま狙えているか(金色が点灯) */
@@ -2017,18 +2104,18 @@ static void draw_brief(const Game *g, Frame *f) {
     for (int i = 0; i < GN * GN; i++) sectors += g->gal_n[i] > 0 ? 1 : 0;
     gfx_rect(f, 14, 8, 292, 154, RGB(6, 10, 26));
     gfx_frame_rect(f, 14, 8, 292, 154, RGB(110, 210, 255));
-    gfx_text_center(f, T("MISSION BRIEFING"), CX, 16, 2, RGB(255, 245, 160));
-    gfx_text_center(f, T("RAIDERS HAVE INVADED THE GALAXY."), CX, 44, 1, RGB(215, 225, 245));
+    gfx_read_center(f, T("MISSION BRIEFING"), CX, 14, 18, RGB(255, 245, 160));
+    gfx_read_center(f, T("RAIDERS HAVE INVADED THE GALAXY."), CX, 36, 12, RGB(215, 225, 245));
     snprintf(b, sizeof b, T("%d SHIPS IN %d SECTORS. A WARBIRD"), game_enemies_total(g), sectors);
-    gfx_text_center(f, b, CX, 58, 1, RGB(255, 140, 130));
-    gfx_text_center(f, T("LEADS THEM FROM A FAR CORNER."), CX, 68, 1, RGB(255, 140, 130));
+    gfx_read_center(f, b, CX, 50, 12, RGB(255, 140, 130));
+    gfx_read_center(f, T("LEADS THEM FROM A FAR CORNER."), CX, 64, 12, RGB(255, 140, 130));
     snprintf(b, sizeof b, T("DESTROY THEM ALL IN %d DAYS."), g->days);
-    gfx_text_center(f, b, CX, 86, 1, RGB(255, 245, 160));
-    gfx_text_center(f, T("BASES RESUPPLY YOU. SAVE THEM FROM"), CX, 104, 1, RGB(215, 225, 245));
-    gfx_text_center(f, T("SIEGE BEFORE THE TIMER RUNS OUT."), CX, 114, 1, RGB(215, 225, 245));
+    gfx_read_center(f, b, CX, 82, 12, RGB(255, 245, 160));
+    gfx_read_center(f, T("BASES RESUPPLY YOU. SAVE THEM FROM"), CX, 100, 12, RGB(215, 225, 245));
+    gfx_read_center(f, T("SIEGE BEFORE THE TIMER RUNS OUT."), CX, 114, 12, RGB(215, 225, 245));
     snprintf(b, sizeof b, T("%s NO. %d   LEVEL %s"), g->daily ? T("DAILY GALAXY") : T("GALAXY"), g->gal_id, game_level_name(g->lvl));
-    gfx_text_center(f, b, CX, 134, 1, RGB(120, 230, 150));
-    if ((g->tick / 15) % 2 == 0) gfx_text_center(f, T("ENTER: LAUNCH   ESC: BACK"), CX, 148, 1, RGB(255, 210, 120));
+    gfx_read_center(f, b, CX, 131, 12, RGB(120, 230, 150));
+    if ((g->tick / 15) % 2 == 0) gfx_read_center(f, T("ENTER: LAUNCH   ESC: BACK"), CX, 147, 12, RGB(255, 210, 120));
 }
 
 static void draw_result(const Game *g, Frame *f, int win) {
@@ -2037,49 +2124,49 @@ static void draw_result(const Game *g, Frame *f, int win) {
     gfx_frame_rect(f, 10, 4, 300, 162, win ? RGB(110, 210, 255) : RGB(220, 110, 100));
     if (win) {
         static const uint16_t RK[4] = {RGB(190, 190, 200), RGB(120, 200, 255), RGB(130, 255, 160), RGB(255, 230, 90)};
-        gfx_text_center(f, T("GALAXY CLEAR"), CX, 8, 2, RGB(255, 255, 255));
-        gfx_text_center(f, epilogue(g), CX, 25, 1, RGB(170, 190, 230));
-        gfx_text(f, T("RANK"), 30, 34, 1, RGB(170, 190, 230));
-        gfx_text(f, game_rank_name(g->rank), 30, 44, 4, RK[g->rank]);
+        gfx_read_center(f, T("GALAXY CLEAR"), CX, 6, 18, RGB(255, 255, 255));
+        gfx_read_center(f, epilogue(g), CX, 26, 12, RGB(185, 200, 235));
+        gfx_read(f, T("RANK"), 30, 38, 11, RGB(185, 200, 235));
+        gfx_text(f, game_rank_name(g->rank), 30, 48, 4, RK[g->rank]);
         snprintf(b, sizeof b, T("SCORE %d"), g->score);
-        gfx_text(f, b, 84, 36, 2, RGB(255, 255, 255));
-        if (g->demo || g->autop) gfx_text(f, T("AUTOPLAY: NOT RECORDED"), 84, 56, 1, RGB(150, 165, 200));
-        else if (g->new_best) { if ((g->tick / 10) % 2 == 0) gfx_text(f, T("NEW BEST!"), 84, 56, 1, RGB(255, 230, 90)); }
-        else if (g->daily) { snprintf(b, sizeof b, T("DAILY BEST %d"), g->rec_daily_best); gfx_text(f, b, 84, 56, 1, RGB(150, 165, 200)); }
-        else { snprintf(b, sizeof b, T("BEST %s %d"), game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl]); gfx_text(f, b, 84, 56, 1, RGB(150, 165, 200)); }
+        gfx_text(f, b, 84, 41, 2, RGB(255, 255, 255));
+        if (g->demo || g->autop) gfx_read(f, T("AUTOPLAY: NOT RECORDED"), 84, 59, 12, RGB(165, 180, 215));
+        else if (g->new_best) { if ((g->tick / 10) % 2 == 0) gfx_read(f, T("NEW BEST!"), 84, 59, 12, RGB(255, 230, 90)); }
+        else if (g->daily) { snprintf(b, sizeof b, T("DAILY BEST %d"), g->rec_daily_best); gfx_read(f, b, 84, 59, 12, RGB(165, 180, 215)); }
+        else { snprintf(b, sizeof b, T("BEST %s %d"), game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl]); gfx_read(f, b, 84, 59, 12, RGB(165, 180, 215)); }
         snprintf(b, sizeof b, "%s", game_level_name(g->lvl));
-        gfx_text(f, b, 232, 56, 1, RGB(120, 230, 150));
+        gfx_read(f, b, 232, 45, 12, RGB(120, 230, 150));
         snprintf(b, sizeof b, T("BONUS %d/%d"), g->bonus_done, g->bonus_total);
-        gfx_text(f, b, 232, 66, 1, RGB(255, 225, 120));
+        gfx_read(f, b, 232, 59, 12, RGB(255, 225, 120));
         snprintf(b, sizeof b, T("DAYS LEFT %d  HULL %d  RAIDERS %d  WRECKS %d"), g->days, g->hull, g->kills, g->wrecks);
-        gfx_text_center(f, b, CX, 80, 1, RGB(200, 220, 255));
+        gfx_read_center(f, b, CX, 77, 12, RGB(200, 220, 255));
         static const char *const MN[5] = {"SWIFT      10+ DAYS LEFT", "UNBROKEN   NO SHIP LOST", "BASE GUARD SAVED A BASE, LOST NONE",
                                           "IRON HULL  NEVER BELOW 50", "FRUGAL     150+ ENERGY LEFT"};
         for (int i = 0; i < 5; i++) {
             int got = (g->medals >> i) & 1;
             snprintf(b, sizeof b, "%c %s", got ? '*' : '-', T(MN[i]));
-            gfx_text(f, b, 34, 96 + i * 10, 1, got ? RGB(255, 230, 90) : RGB(150, 165, 200));
+            gfx_read(f, b, 34, 93 + i * 11, 11, got ? RGB(255, 230, 90) : RGB(165, 178, 210));
         }
-        { char ft[160]; snprintf(ft, sizeof ft, T("ENTER: TITLE   R: RETRY GALAXY %d"), g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
+        { char ft[160]; snprintf(ft, sizeof ft, T("ENTER: TITLE   R: RETRY GALAXY %d"), g->gal_id); gfx_read_center(f, ft, CX, 151, 11, RGB(255, 210, 120)); }
     } else {
-        gfx_text_center(f, T("OUT OF TIME"), CX, 12, 2, RGB(255, 255, 255));
+        gfx_read_center(f, T("OUT OF TIME"), CX, 10, 18, RGB(255, 255, 255));
         int flag = 0;
         for (int i = 0; i < GN * GN; i++) flag += g->gal_heavy[i] && g->gal_n[i] ? 1 : 0;
         snprintf(b, sizeof b, T("ENEMIES LEFT %d   WARBIRD %s"), game_enemies_total(g), flag ? T("ALIVE") : T("DOWN"));
-        gfx_text_center(f, b, CX, 42, 1, RGB(255, 170, 150));
+        gfx_read_center(f, b, CX, 33, 12, RGB(255, 170, 150));
         snprintf(b, sizeof b, T("SHIPS LOST %d   REFILLS %d   BASES LOST %d"), g->wrecks, g->refills, g->bases_lost);
-        gfx_text_center(f, b, CX, 54, 1, RGB(200, 220, 255));
+        gfx_read_center(f, b, CX, 48, 12, RGB(200, 220, 255));
         const char *t1, *t2;
         if (g->wrecks >= 2) { t1 = T("EACH LOST SHIP COSTS DAYS."); t2 = T("RAISE SHD OR RETREAT BEFORE HULL IS LOW."); }
         else if (g->refills >= 4) { t1 = T("REFILLS AND LONG WARPS EAT DAYS."); t2 = T("USE TORPEDOES UP CLOSE TO END FIGHTS FAST."); }
         else if (g->bases_lost >= 1) { t1 = T("A BASE FELL. FREE A BASE UNDER SIEGE FIRST."); t2 = T("IT RESTOCKS THE BASE AND GIVES 2 TORPEDOES."); }
         else { t1 = T("WARP STRAIGHT TO ENEMIES. DO NOT WANDER."); t2 = T("PHA IS WEAK FAR AWAY. TORPEDOES HIT HARD."); }
-        gfx_text_center(f, T("THE RAIDERS HOLD THE GALAXY. FOR NOW."), CX, 70, 1, RGB(170, 190, 230));
-        gfx_text_center(f, T("HINT"), CX, 84, 1, RGB(255, 230, 90));
-        gfx_text_center(f, t1, CX, 98, 1, RGB(215, 225, 245));
-        gfx_text_center(f, t2, CX, 109, 1, RGB(215, 225, 245));
-        if (g->lvl != LV_EASY) gfx_text_center(f, T("TRY EASY IF THE FIGHTS FEEL TOUGH."), CX, 128, 1, RGB(120, 230, 150));
-        { char ft[160]; snprintf(ft, sizeof ft, T("ENTER: TITLE   R: RETRY GALAXY %d"), g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
+        gfx_read_center(f, T("THE RAIDERS HOLD THE GALAXY. FOR NOW."), CX, 66, 12, RGB(185, 200, 235));
+        gfx_read_center(f, T("HINT"), CX, 86, 12, RGB(255, 230, 90));
+        gfx_read_center(f, t1, CX, 101, 12, RGB(225, 232, 248));
+        gfx_read_center(f, t2, CX, 115, 12, RGB(225, 232, 248));
+        if (g->lvl != LV_EASY) gfx_read_center(f, T("TRY EASY IF THE FIGHTS FEEL TOUGH."), CX, 132, 12, RGB(120, 230, 150));
+        { char ft[160]; snprintf(ft, sizeof ft, T("ENTER: TITLE   R: RETRY GALAXY %d"), g->gal_id); gfx_read_center(f, ft, CX, 151, 11, RGB(255, 210, 120)); }
     }
 }
 
@@ -2201,7 +2288,7 @@ static void draw_stats(const Game *g, Frame *f) {
     char b[160];
     gfx_rect(f, 0, 0, SCR_W, SCR_H, RGB(8, 12, 28));
     gfx_frame_rect(f, 4, 2, SCR_W - 8, SCR_H - 4, RGB(110, 140, 220));
-    gfx_text_center(f, T("RECORDS"), CX, 8, 2, RGB(255, 245, 160));
+    gfx_read_center(f, T("RECORDS"), CX, 6, 18, RGB(255, 245, 160));
     gfx_text(f, T("LEVEL"), 12, 30, 1, RGB(150, 170, 220));
     gfx_text(f, T("WON"), 62, 30, 1, RGB(150, 170, 220));
     gfx_text(f, T("RATE"), 104, 30, 1, RGB(150, 170, 220));
@@ -2258,18 +2345,18 @@ void game_render(const Game *g, Frame *f) {
             gfx_rect(f, 150, 50, 3, 1, c2); gfx_rect(f, 167, 50, 3, 1, c2);
         }
         static const char *const ITEMS[5] = {"CONTINUE", "START GAME", "DAILY GALAXY", "TUTORIAL", "AUTOPLAY DEMO"};
-        int n = 4 + g->can_continue, first = g->can_continue ? 0 : 1, step = n == 5 ? 11 : 12;
+        int n = 4 + g->can_continue, first = g->can_continue ? 0 : 1, step = n == 5 ? 12 : 14;
         for (int i = 0; i < n; i++) {
-            int y = (n == 5 ? 57 : 59) + i * step, sel = i == g->menu;
+            int y = (n == 5 ? 54 : 55) + i * step, sel = i == g->menu;
             const char *label = T(ITEMS[first + i]);
-            gfx_text_center(f, label, CX, y, 1, sel ? RGB(255, 230, 120) : RGB(150, 165, 200));
-            if (sel && (g->tick / 12) % 2 == 0) gfx_text(f, ">", CX - gfx_text_width(label, 1) / 2 - 12, y, 1, RGB(255, 230, 120));
+            gfx_read_center(f, label, CX, y, 13, sel ? RGB(255, 230, 120) : RGB(170, 185, 220));
+            if (sel && (g->tick / 12) % 2 == 0) gfx_read(f, ">", CX - gfx_read_width(label, 13) / 2 - 12, y, 13, RGB(255, 230, 120));
         }
         {
             static const uint16_t LVCOL[LV_COUNT] = {RGB(120, 230, 150), RGB(255, 230, 120), RGB(255, 120, 110)};
             char dm[160];
             snprintf(dm, sizeof dm, "< %s >", game_level_name(g->lvl));
-            gfx_text_center(f, dm, CX, n == 5 ? 113 : 110, 1, LVCOL[g->lvl]);
+            gfx_read_center(f, dm, CX, n == 5 ? 116 : 113, 12, LVCOL[g->lvl]);
             int item = g->menu - g->can_continue;   /* -1: CONTINUE、0: START、1: DAILY ... */
             if (item < 0) snprintf(dm, sizeof dm, T("SAVED: %d DAYS LEFT  %d RAIDERS  %s"), g->cont_days, g->cont_enemies, game_level_name(g->cont_lvl));
             else if (item == 1) {   /* 毎日の銀河: 今日の番号と、今日のベスト */
@@ -2279,9 +2366,13 @@ void game_render(const Game *g, Frame *f) {
                 else snprintf(dm, sizeof dm, T("TODAY NO. %d   NOT PLAYED YET"), daily_id(ymd));
             } else if (g->rec_best[g->lvl] > 0) snprintf(dm, sizeof dm, T("BEST %s %d  CLEARS %d  GAMES %d"), game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl], g->rec_clear[g->lvl], g->rec_starts);
             else snprintf(dm, sizeof dm, T("CLEAR THE GALAXY IN %d DAYS"), game_start_days(g));
-            gfx_text_center(f, dm, CX, n == 5 ? 126 : 124, 1, RGB(170, 190, 230));
+            gfx_read_center(f, dm, CX, n == 5 ? 127 : 126, 11, RGB(180, 198, 235));
         }
-        gfx_text_center(f, T("F/X:MOVE Z/C:LEVEL R:RECS G:LANG ENTER:GO ESC:QUIT"), CX, 153, 1, RGB(170, 190, 230));
+        {
+            const char *ft = T("F/X:MOVE Z/C:LEVEL R:RECS G:LANG ENTER:GO ESC:QUIT");
+            if (gfx_ttf_ready() && gfx_read_width(ft, 11) <= 314) gfx_read_center(f, ft, CX, 150, 11, RGB(180, 198, 235));
+            else gfx_text_center(f, ft, CX, 153, 1, RGB(170, 190, 230));
+        }
         return;
     }
     int under = g->state == ST_PAUSE ? g->prev_state : g->state;
@@ -2296,17 +2387,16 @@ void game_render(const Game *g, Frame *f) {
         if (under != ST_WARP) hud(g, f);
         buttons(g, f);
     }
-    if (g->state == ST_EVENT) draw_banner(f, T(EV_TEXT[g->ev_kind % 4]), 20, 82, 280);
+    if (g->state == ST_EVENT) draw_banner(f, T(EV_TEXT[g->ev_kind % 4]), 20, 82, 280, 120);
     if (g->state == ST_MAP && g->story_id > 0) {   /* 傍受した通信 */
-        gfx_rect(f, 12, 58, 296, 74, RGB(4, 6, 16));   /* 後ろの地図の文字を隠す */
-        gfx_frame_rect(f, 12, 58, 296, 74, RGB(60, 90, 140));
-        draw_banner(f, game_story_text(g->story_id), 20, 66, 280);
-        if ((g->tick / 15) % 2 == 0) gfx_text_center(f, T("PRESS ANY KEY"), CX, 114, 1, RGB(255, 210, 120));
+        int by, bh;
+        gfx_rect(f, 8, 4, 304, 134, RGB(4, 6, 16));   /* 後ろの地図の文字を隠す */
+        draw_banner_ex(f, game_story_text(g->story_id), 16, 40, 288, 128, (g->tick / 15) % 2 == 0 ? T("PRESS ANY KEY") : " ", &by, &bh);
     }
     if (g->tut && (under == ST_MAP || under == ST_PLAY)) {
         /* 地図の上に重ねるとカーソルを隠すので、地図では右のパネルに出す */
-        if (under == ST_MAP) draw_banner(f, T(TUT_TEXT[g->tut]), 152, 96, 166);
-        else draw_banner(f, T(TUT_TEXT[g->tut]), 20, 86, 280);
+        if (under == ST_MAP) draw_banner(f, T(TUT_TEXT[g->tut]), 150, 62, 168, 76);
+        else draw_banner(f, T(TUT_TEXT[g->tut]), 20, 74, 280, 62);
     }
     if (g->autop && (under == ST_MAP || under == ST_PLAY)) {
         gfx_rect(f, 252, 128, 64, 11, RGB(70, 20, 30));
@@ -2320,34 +2410,34 @@ void game_render(const Game *g, Frame *f) {
     }
     if (g->toast_t > 0 && (g->state == ST_MAP || g->state == ST_PLAY)) {   /* 勲章の知らせ */
         uint16_t col = g->toast_bad ? RGB(255, 130, 110) : RGB(255, 230, 90);
-        gfx_rect(f, 40, 100, 240, 16, RGB(6, 10, 26));
-        gfx_frame_rect(f, 40, 100, 240, 16, col);
-        gfx_text_center(f, g->toast, CX, 104, 1, col);
+        gfx_rect(f, 30, 94, 260, 22, RGB(6, 10, 26));
+        gfx_frame_rect(f, 30, 94, 260, 22, col);
+        draw_msg(f, g->toast, CX, 98, col);
     }
     if (g->boss_t > 0 && g->state == ST_PLAY) {   /* 旗艦を倒した演出 */
         uint16_t col = (g->boss_t / 6) % 2 ? RGB(255, 240, 150) : RGB(255, 150, 90);
         if (g->boss_t > 85) gfx_frame_rect(f, 0, 0, SCR_W, VIEW_H, RGB(255, 255, 255));
         gfx_rect(f, 50, 40, 220, 34, RGB(6, 10, 26));
         gfx_frame_rect(f, 50, 40, 220, 34, col);
-        gfx_text_center(f, T("WARBIRD DOWN!"), CX, 46, 2, col);
+        gfx_read_center(f, T("WARBIRD DOWN!"), CX, 44, 18, col);
         gfx_text_center(f, T("THE FLAGSHIP IS DESTROYED"), CX, 64, 1, RGB(200, 220, 255));
     }
     if (g->state == ST_REFIT) {
         gfx_rect(f, 16, 10, 288, 122, RGB(6, 10, 26));
         gfx_frame_rect(f, 16, 10, 288, 122, RGB(110, 210, 255));
-        gfx_text_center(f, T("STARBASE REFIT"), CX, 16, 2, RGB(255, 245, 160));
+        gfx_read_center(f, T("STARBASE REFIT"), CX, 14, 18, RGB(255, 245, 160));
         char b[160];
         snprintf(b, sizeof b, T("COST: %d STOCK + %d DAY.  STOCK HERE %d"), game_tune.upg_stock, game_tune.upg_days, refit_stock_here(g));
-        gfx_text_center(f, b, CX, 36, 1, RGB(200, 220, 255));
+        gfx_read_center(f, b, CX, 34, 12, RGB(200, 220, 255));
         for (int i = 0; i < 5; i++) {
             int y = 50 + i * 14, own = (g->upg >> i) & 1, sel = i == g->ref_sel;
             uint16_t col = own ? RGB(110, 130, 110) : sel ? RGB(255, 230, 120) : RGB(190, 205, 235);
             if (sel) gfx_rect(f, 24, y - 3, 272, 12, RGB(28, 40, 76));
             snprintf(b, sizeof b, lang_get() == LANG_JA ? "%s　%s" : "%-8s %s", T(UP_NAME[i]), T(UP_DESC[i]));
-            gfx_text(f, b, 34, y, 1, col);
-            if (own) gfx_text(f, T("INSTALLED"), 232, y, 1, RGB(120, 230, 150));
+            gfx_read(f, b, 34, y - 2, 12, col);
+            if (own) gfx_read(f, T("INSTALLED"), 232, y - 2, 12, RGB(120, 230, 150));
         }
-        gfx_text_center(f, T("F/X: SELECT   ENTER: BUY   ESC: BACK"), CX, 122, 1, RGB(255, 210, 120));
+        gfx_read_center(f, T("F/X: SELECT   ENTER: BUY   ESC: BACK"), CX, 120, 11, RGB(255, 210, 120));
     }
     if (g->state == ST_BRIEF) draw_brief(g, f);
     else if (g->state == ST_WIN) draw_result(g, f, 1);

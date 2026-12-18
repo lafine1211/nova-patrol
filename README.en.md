@@ -21,6 +21,8 @@ On the title screen, use F / X (up / down; the arrow keys work too) and Enter. Z
   Voice lines do not overlap in quick succession; urgent ones win. `M` mutes them together with the effects.
 - **Music**: four original tracks (galaxy map, battle, flagship battle, hull in danger) that switch with the situation. On the device they play through PipeWire's `pw-play`. `M` mutes them too.
 - **Display language**: English and Japanese. Press `G` on the title screen to switch (the choice is saved with your records). On the first launch it starts in Japanese if the environment language is Japanese (for example `LANG=ja_JP.UTF-8`). The voice stays English.
+- **Text rendering**: reading text (transmissions, events, messages, briefing, menus, result lines) is drawn smoothly with the device's system font **Noto Sans CJK JP** (the `fonts-noto-cjk` package). It picks the Japanese face, so Japanese text uses Japanese glyph forms, not Chinese ones.
+  Numbers and short labels in the HUD stay as crisp bitmap text. Without the system font, everything is drawn with the bitmap fonts (Misaki for Japanese).
 - Autoplay during a game: press `A` on the pause screen. While it is on, `AUTO` shows at the lower right.
 
 ## Rules
@@ -184,7 +186,9 @@ python3 tools/make_music.py assets/music     # regenerate the music
 
 MIT
 
-For Japanese text, the game embeds only the glyphs it needs from the **Misaki font** (c) 2002-2021 Num Kadoma, 8x8 dots, <https://littlelimit.net/misaki.htm>.
+Text is drawn with `stb_truetype.h` (public domain / MIT, Sean Barrett, in `src/vendor/`). The system font is not bundled (Noto Sans CJK is under the SIL Open Font License).
+
+For the bitmap Japanese text (used when the system font is missing), the game embeds only the glyphs it needs from the **Misaki font** (c) 2002-2021 Num Kadoma, 8x8 dots, <https://littlelimit.net/misaki.htm>.
 The Misaki font may be used, copied and distributed freely, with or without modification, commercially or not (no warranty).
 The original notice is in `assets/font/misaki-LICENSE.txt`.
 

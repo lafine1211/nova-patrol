@@ -187,3 +187,24 @@ int gfx_text_width(const char *s, int scale) {
 void gfx_text_center(Frame *f, const char *s, int cx, int y, int scale, uint16_t c) {
     gfx_text(f, s, cx - gfx_text_width(s, scale) / 2, y, scale, c);
 }
+
+/* ---------- 読む文章(アウトラインフォントがあれば、それで) ---------- */
+static const GfxTtf *ttf_if;
+void gfx_set_ttf(const GfxTtf *t) { ttf_if = t; }
+int gfx_ttf_ready(void) { return ttf_if != 0; }
+
+int gfx_read_width(const char *s, int px) {
+    if (ttf_if) return ttf_if->width(s, px);
+    return gfx_text_width(s, px >= 16 ? 2 : 1);
+}
+void gfx_read(Frame *f, const char *s, int x, int y, int px, uint16_t c) {
+    if (ttf_if) ttf_if->draw(f, s, x, y, px, c);
+    else gfx_text(f, s, x, y, px >= 16 ? 2 : 1, c);
+}
+void gfx_read_center(Frame *f, const char *s, int cx, int y, int px, uint16_t c) {
+    gfx_read(f, s, cx - gfx_read_width(s, px) / 2, y, px, c);
+}
+int gfx_read_line_h(int px) {
+    if (ttf_if) return px + 3;
+    return px >= 16 ? 17 : 10;
+}

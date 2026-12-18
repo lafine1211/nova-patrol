@@ -22,4 +22,19 @@ void gfx_text(Frame *f, const char *s, int x, int y, int scale, uint16_t c);
 int gfx_text_width(const char *s, int scale);
 void gfx_text_center(Frame *f, const char *s, int cx, int y, int scale, uint16_t c);
 
+
+/* アウトラインフォント(端末の Noto Sans CJK など)の入れ口。src/ttf.c が、起動時に gfx_set_ttf で渡す。
+   なければ、読む文章はビットマップ(5x7 / 8x8)で描く */
+typedef struct {
+    int (*width)(const char *s, int px);
+    void (*draw)(Frame *f, const char *s, int x, int y_top, int px, uint16_t c);
+} GfxTtf;
+void gfx_set_ttf(const GfxTtf *t);
+int gfx_ttf_ready(void);
+/* 読む文章: px はおよその文字の高さ(11〜20)。TTF があればそれで、なければビットマップで描く。y は文字の上端 */
+int gfx_read_width(const char *s, int px);
+void gfx_read(Frame *f, const char *s, int x, int y, int px, uint16_t c);
+void gfx_read_center(Frame *f, const char *s, int cx, int y, int px, uint16_t c);
+int gfx_read_line_h(int px);   /* 行の送り(px) */
+
 #endif

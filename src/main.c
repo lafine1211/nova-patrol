@@ -1,6 +1,7 @@
 #include "game.h"
 #include "platform.h"
 #include "record.h"
+#include "ttf.h"
 #include <stdlib.h>
 #include "lang.h"
 #include <string.h>
@@ -30,6 +31,7 @@ static void save_now(void) {
 
 int main(void) {
     if (pf_init() != 0) return 1;
+    ttf_init();   /* システムフォントがあれば、読む文章をなめらかに描く(なければ、ビットマップ) */
     game_init(&game, (unsigned)pf_ms() | 1u);
     {   /* 初めての表示言語: 環境の言語が日本語なら日本語。記録があれば、その言語 */
         const char *loc = getenv("LC_ALL");

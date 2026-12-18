@@ -32,6 +32,9 @@ install -d "$PKG/usr/share/doc/$NAME"
   cat "$ROOT/LICENSE"
   printf '\n----------------------------------------------------------------------\n\n'
   cat "$ROOT/assets/font/misaki-LICENSE.txt"
+  printf '\n----------------------------------------------------------------------\n\n'
+  printf 'stb_truetype.h (public domain / MIT, Sean Barrett) is used to draw text with the system font\n'
+  printf 'Noto Sans CJK (SIL Open Font License, installed by the fonts-noto-cjk package; not bundled).\n'
 } > "$PKG/usr/share/doc/$NAME/copyright"
 chmod 0644 "$PKG/usr/share/doc/$NAME/copyright"
 cat > "$PKG/usr/share/APPLaunch/applications/$NAME.desktop" <<EOF
@@ -51,7 +54,7 @@ Version: $VERSION-1
 Section: games
 Priority: optional
 Architecture: arm64
-Depends: libc6, pipewire-bin | alsa-utils
+Depends: libc6, pipewire-bin | alsa-utils, fonts-noto-cjk
 Maintainer: Tetsuharu Fujiki <noreply@example.invalid>
 Description: Nova Patrol, a turn-based command-style 3D space game
  Plan a route across a galaxy and fight raiders by typing commands.
