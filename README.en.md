@@ -65,7 +65,8 @@ Press `R` on the title screen to open the records screen (Enter to go back).
 - **Medals** (five on the result screen; earned ones light up): SWIFT (10 or more days left), UNBROKEN (no ship lost), BASE GUARD (relieve a siege and lose no base), IRON HULL (hull never below 50), FRUGAL (150 or more energy left).
 - The best score, rank and clear count for each level are saved in `$HOME/.config/nova-patrol/record` and shown on the title screen.
   Autoplay results (including the demo) are not recorded.
-- At the lower right of the map, five medal tags (SW / UN / BG / IH / FR) light up in gold while that medal is still within reach.
+- At the lower right of the map, five medals (an icon and a tag: SW / UN / BG / IH / FR) light up in gold while that medal is still within reach.
+  The icons are a lightning bolt (SWIFT), an anchor (UNBROKEN), a base dome (BASE GUARD), a shield (IRON HULL) and a battery (FRUGAL). They also appear on the result screen.
   You get a notice and a sound when you lose UNBROKEN, IRON HULL or BASE GUARD, or when BASE GUARD comes within reach.
 - Every galaxy has a **number** (shown on the briefing and result screens). The same number gives the same layout. Press `R` on a result screen to replay the same galaxy (it counts as practice, so it does not affect the daily best).
 - Destroying the flagship (WARBIRD) triggers a special effect and the voice line `Warbird destroyed`.

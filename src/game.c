@@ -1772,6 +1772,20 @@ static void draw_world(const Game *g, Frame *f, float streak) {
     }
 }
 
+/* 勲章のアイコン(7x7)。迅速=稲妻、不沈=錨、基地防衛=基地のドーム、鉄壁=盾、節約=電池 */
+static const char *const MEDAL_ART[5][7] = {
+    {"...###.", "..###..", ".###...", ".#####.", "..###..", "..##...", ".#....."},
+    {"..###..", "..#.#..", "..###..", "...#...", "#..#..#", "##.#.##", ".#####."},
+    {"..###..", ".#####.", "#######", "#######", "#######", "..###..", ".#####."},
+    {"#######", "#######", "#######", "#######", ".#####.", "..###..", "...#..."},
+    {"..###..", ".#####.", ".#...#.", ".#...#.", ".#####.", ".#####.", ".#####."},
+};
+static void draw_medal_icon(Frame *f, int idx, int x, int y, uint16_t col) {
+    for (int j = 0; j < 7; j++)
+        for (int i = 0; i < 7; i++)
+            if (MEDAL_ART[idx][j][i] == '#') gfx_pixel(f, x + i, y + j, col);
+}
+
 static void draw_msg(Frame *f, const char *m, int cx, int y, uint16_t col);
 static void hud(const Game *g, Frame *f) {
     Cam cam = make_cam(g);
@@ -2096,8 +2110,15 @@ static void render_map(const Game *g, Frame *f) {
         const char *lab = T("MEDALS");
         int lw = gfx_text_width(lab, 1), tw = 0;
         for (int i = 0; i < 5; i++) { int w = gfx_text_width(T(TAG[i]), 1); if (w > tw) tw = w; }
+        int with_text = lw + 5 + 5 * (7 + 3 + tw) + 4 * 3 <= 162;   /* 札の文字まで入るか。入らなければ、アイコンだけ */
         gfx_text(f, lab, rx, 121, 1, RGB(185, 200, 235));
-        for (int i = 0; i < 5; i++) gfx_text(f, T(TAG[i]), rx + lw + 8 + i * (tw + 7), 121, 1, (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110));
+        int x = rx + lw + 5;
+        for (int i = 0; i < 5; i++) {
+            uint16_t col = (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110);
+            draw_medal_icon(f, i, x, 122, col);
+            if (with_text) { gfx_text(f, T(TAG[i]), x + 10, 121, 1, col); x += 10 + tw + 3; }
+            else x += 7 + 10;
+        }
     }
     buttons(g, f);
 }
@@ -2148,8 +2169,9 @@ static void draw_result(const Game *g, Frame *f, int win) {
                                           "IRON HULL  NEVER BELOW 50", "FRUGAL     150+ ENERGY LEFT"};
         for (int i = 0; i < 5; i++) {
             int got = (g->medals >> i) & 1;
-            snprintf(b, sizeof b, "%c %s", got ? '*' : '-', T(MN[i]));
-            gfx_read(f, b, 34, 93 + i * 11, 11, got ? RGB(255, 230, 90) : RGB(165, 178, 210));
+            uint16_t col = got ? RGB(255, 230, 90) : RGB(120, 132, 165);
+            draw_medal_icon(f, i, 34, 95 + i * 11, col);
+            gfx_read(f, T(MN[i]), 46, 93 + i * 11, 11, got ? RGB(255, 230, 90) : RGB(165, 178, 210));
         }
         { char ft[160]; snprintf(ft, sizeof ft, T("ENTER: TITLE   R: RETRY GALAXY %d"), g->gal_id); gfx_read_center(f, ft, CX, 151, 11, RGB(255, 210, 120)); }
     } else {
