@@ -28,6 +28,8 @@ typedef struct {
     int warp_energy, wreck_days, wreck_hull;
     int shield_absorb_x10, shield_regen, shield_free;
     int lscan_base, lscan_per;                  /* 長距離スキャンのエネルギー(基本 + 距離ごと) */
+    int feat_mask;                              /* 使う特徴(1=星雲 2=小惑星帯 4=イオン嵐) */
+    int feat_pct, ast_hit_pen, ast_torp_pen, storm_cap;   /* 特徴のある宙域の割合(%)、小惑星帯での敵の命中率と魚雷の命中率の低下、イオン嵐でのシールドの上限 */
     int lock_x10, lock_after;                   /* ストライカーの狙い撃ちの威力(通常弾の何倍か、10 倍)、その前に撃つ通常弾の数 */
     int upg_stock, upg_days;                    /* 強化 1 つの費用(基地の在庫、日数) */        /* シールド 1 点が受ける威力(10 倍。10 で等倍)、敵の番ごとの自然回復 */                            /* ワープ 1 マスのエネルギー */
 } Tune;
@@ -49,6 +51,9 @@ enum { SFX_NONE, SFX_MOVE, SFX_SELECT, SFX_ERROR, SFX_PHASER, SFX_TORPEDO, SFX_H
        SFX_COUNT };
 
 enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF, ST_REFIT, ST_STATS };
+
+/* 宙域の特徴 */
+enum { FT_NONE, FT_NEBULA, FT_ASTEROID, FT_STORM };
 
 /* 基地での艦の強化(1 つにつき、基地の在庫 1 と 1 日。それぞれ 1 回だけ) */
 enum { UP_PHASER = 1, UP_SHIELD = 2, UP_ARMOR = 4, UP_TORP = 8, UP_ENGINE = 16, UP_ALL = 31 };
@@ -103,6 +108,7 @@ typedef struct {
     int boss_kills;     /* この遊びで倒した旗艦 */
     int wrecks, saved, bases_lost, refills, min_hull, boss_t, score, rank, medals, new_best;
     int can_continue, cont_days, cont_enemies, cont_lvl, want_load, ckpt, save_clear;   /* 途中保存: 続きがあるか、その要約、読み込みの要求、保存の合図、消す合図 */
+    unsigned char gal_feat[GN * GN], gal_fvis[GN * GN];   /* 宙域の特徴(星雲・小惑星帯・イオン嵐)、地図で見えているか */
     int upg, ref_sel;   /* 強化の済み、強化画面のカーソル */
     int medal_live, toast_t, toast_bad;   /* 勲章がいま狙える状態か、途中の知らせ */
     char toast[40];
@@ -126,6 +132,8 @@ const char *game_sfx_name(int id);          /* ファイル名(拡張子なし) 
 int game_enemies_left(const Game *g);     /* 戦闘中の宙域の敵 */
 int game_enemies_total(const Game *g);    /* 銀河全体の敵 */
 const char *game_music(const Game *g);      /* いま流す曲の名前(なければ空)。曲は assets/music */
+int game_shield_cap(const Game *g);        /* いまの宙域でシールドを張れる上限 */
+const char *game_feature_name(int feat);
 int game_start_days(const Game *g);       /* 難易度を含めた期限 */
 const char *game_level_name(int lvl);
 const char *game_rank_name(int rank);     /* 0=C 1=B 2=A 3=S */

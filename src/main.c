@@ -9,6 +9,18 @@ static Game game;
 static Frame frame;
 static unsigned char *snap;   /* 途中保存の読み書き用 */
 
+/* チェックポイントの要約。これが大きく変わったときだけ保存する */
+typedef struct { int days, enemies, bases, upg, wrecks, started; } Mark;
+static Mark mark_of(const Game *g) {
+    Mark m = {g->days, game_enemies_total(g), 0, g->upg, g->wrecks, 1};
+    for (int i = 0; i < GN * GN; i++) m.bases += g->gal_base[i] ? 1 : 0;
+    return m;
+}
+static int big_change(const Mark *a, const Mark *b) {
+    return !a->started || a->enemies != b->enemies || a->bases != b->bases || a->upg != b->upg || a->wrecks != b->wrecks
+           || b->days - a->days >= 3 || a->days - b->days >= 3;
+}
+
 static void save_now(void) {
     if (!snap || !game_in_progress(&game)) return;
     game_snapshot(&game, snap);
@@ -34,6 +46,9 @@ int main(void) {
     unsigned prev = 0, next = pf_ms();
     int day_tick = 0;
     unsigned last_ckpt = 0;
+    Mark last_mark;
+    int last_starts = game.rec_starts;
+    memset(&last_mark, 0, sizeof last_mark);
     const unsigned step = 1000 / TICKS_PER_SEC;
     for (;;) {
         PfIn pin;
@@ -55,12 +70,15 @@ int main(void) {
         if (game.want_load) {   /* CONTINUE */
             int n = snap ? save_read(snap, game_snapshot_size()) : 0;
             if (!(n > 0 && game_restore(&game, snap, (size_t)n))) { game.can_continue = 0; save_delete(); }
+            else { last_mark = mark_of(&game); last_ckpt = pf_ms() | 1u; }   /* 続きの状態を、保存済みとして扱う */
             game.want_load = 0;
         }
         if (game.save_clear) { save_delete(); game.can_continue = 0; game.save_clear = 0; }   /* 勝ち負けが決まった */
-        if (game.ckpt) {   /* 銀河マップに戻った。カードの書き込みを減らすため、60 秒に 1 回まで(終了時の保存は必ず行う) */
+        if (game.ckpt) {   /* 銀河マップに戻った。カードの書き込みを減らすため、大きな変化があったときだけ(終了時の保存は必ず行う) */
+            Mark m = mark_of(&game);
             unsigned t = pf_ms();
-            if (!last_ckpt || t - last_ckpt >= 60000u) { save_now(); last_ckpt = t | 1u; }
+            if (game.rec_starts != last_starts) { last_starts = game.rec_starts; last_mark.started = 0; last_ckpt = 0; }   /* 新しい遊びの最初は、必ず保存する(古い保存を置き換える) */
+            if (big_change(&last_mark, &m) && (!last_ckpt || t - last_ckpt >= 20000u)) { save_now(); last_mark = m; last_ckpt = t | 1u; }
             game.ckpt = 0;
         }
         if (game.rec_dirty) {

@@ -6,7 +6,7 @@
 #include <string.h>
 
 Tune game_tune = {
-    .days = 28,
+    .days = 30,
     .raider_dmg = 34, .heavy_dmg = 34, .charge_dmg = 60,
     .hit_near = 85, .hit_far = 45, .hit_near_evade = 35, .hit_far_evade = 15,
     .phaser_x10 = 20, .shield_cost_x10 = 10,
@@ -19,6 +19,7 @@ Tune game_tune = {
     .shield_absorb_x10 = 10, .shield_regen = 0, .shield_free = 1,
     .upg_stock = 2, .upg_days = 2,
     .lscan_base = 8, .lscan_per = 3,
+    .feat_mask = 7, .feat_pct = 24, .ast_hit_pen = 15, .ast_torp_pen = 20, .storm_cap = 60,
     .lock_x10 = 10, .lock_after = 1,
 };
 
@@ -318,17 +319,30 @@ static int cheb(int ax, int ay, int bx, int by) {
 }
 static int cost_days(int d) { return 1 + d / 3; }
 
-/* (cx, cy) とその周りの宙域を調べる。新しく分かった敵の数を返す */
-static int scan_at(Game *g, int cx, int cy) {
+const char *game_feature_name(int feat) {
+    static const char *const N[4] = {"", "NEBULA", "ASTEROIDS", "ION STORM"};
+    return feat >= 0 && feat < 4 ? N[feat] : "";
+}
+/* いま戦っている宙域の特徴 */
+static int cur_feat(const Game *g) { return g->cur >= 0 && g->cur < GN * GN ? g->gal_feat[g->cur] : FT_NONE; }
+int game_shield_cap(const Game *g) { return cur_feat(g) == FT_STORM ? game_tune.storm_cap : 100; }
+
+/* (cx, cy) とその周りの宙域を調べる。新しく分かった敵の数を返す。
+   星雲の中は、スキャンが効かない(入って初めて分かる)。星雲の存在だけは見える。arrive: 自艦のいる宙域は必ず分かる */
+static int scan_at(Game *g, int cx, int cy, int arrive) {
     int found = 0;
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++) {
             int x = cx + dx, y = cy + dy;
-            if (x >= 0 && y >= 0 && x < GN && y < GN && !g->gal_known[y * GN + x]) { g->gal_known[y * GN + x] = 1; found += g->gal_n[y * GN + x]; }
+            if (x < 0 || y < 0 || x >= GN || y >= GN) continue;
+            int i = y * GN + x;
+            g->gal_fvis[i] = g->gal_feat[i] != FT_NONE;
+            if (g->gal_feat[i] == FT_NEBULA && !(arrive && dx == 0 && dy == 0)) continue;
+            if (!g->gal_known[i]) { g->gal_known[i] = 1; found += g->gal_n[i]; }
         }
     return found;
 }
-static void scan_around(Game *g) { scan_at(g, g->gx, g->gy); }
+static void scan_around(Game *g) { scan_at(g, g->gx, g->gy, 1); }
 
 /* 長距離スキャンのエネルギー: 遠いほど高い */
 static int lscan_cost(const Game *g) { return game_tune.lscan_base + game_tune.lscan_per * cheb(g->gx, g->gy, g->cx, g->cy); }
@@ -368,6 +382,7 @@ static void start_battle(Game *g, int idx) {
     memset(g->en, 0, sizeof g->en);
     memset(g->bolt, 0, sizeof g->bolt);
     memset(g->part, 0, sizeof g->part);
+    if (g->gal_feat[idx] == FT_STORM && g->shield > game_tune.storm_cap) g->shield = game_tune.storm_cap;   /* イオン嵐: シールドが削られる */
     if (n > MAX_EN) n = MAX_EN;
     for (int i = 0; i < n; i++) {
         Enemy *e = &g->en[i];
@@ -617,6 +632,11 @@ void game_new(Game *g) {
         g->gal_base[i] = 1;
         placed++;
     }
+    memset(g->gal_feat, 0, sizeof g->gal_feat); memset(g->gal_fvis, 0, sizeof g->gal_fvis);
+    for (int i = 0; i < GN * GN; i++) {   /* 宙域の特徴: 基地と出発点にはない。番号が同じなら、同じ配置 */
+        int roll = (int)(rnd(g) % 100), kind = 1 + (int)(rnd(g) % 3);
+        if (i != start && !g->gal_base[i] && roll < game_tune.feat_pct && ((game_tune.feat_mask >> (kind - 1)) & 1)) g->gal_feat[i] = (unsigned char)kind;
+    }
     memset(g->gal_stock, 0, sizeof g->gal_stock);
     memset(g->gal_siege, 0, sizeof g->gal_siege);
     memset(g->gal_event, 0, sizeof g->gal_event);
@@ -712,6 +732,7 @@ static void apply_hit(Game *g, int idx, int dmg, int kind) {
 static void enemy_fire_ex(Game *g, Enemy *e, int dmg, int force) {
     int far = e->rng > 72;   /* 遠い敵の弾は、当たりにくい */
     int chance = far ? (g->evading ? game_tune.hit_far_evade : game_tune.hit_far) : (g->evading ? game_tune.hit_near_evade : game_tune.hit_near);
+    if (cur_feat(g) == FT_ASTEROID) chance = chance > game_tune.ast_hit_pen + 5 ? chance - game_tune.ast_hit_pen : 5;   /* 岩にさえぎられる */
     int hit = force >= 0 ? force : (int)(rnd(g) % 100) < chance;
     sfx(g, SFX_ENEMY_FIRE);
     for (int b = 0; b < MAX_BOLT; b++)
@@ -850,13 +871,15 @@ static void exec_command(Game *g, const char *line) {
         g->torps--; g->sel = t; g->last_cmd = 2;
         sfx(g, SFX_TORPEDO);
         vox(g, VOX_TORPEDO, 0);
-        if ((int)(rnd(g) % 100) < (g->en[t].rng <= 60 ? 90 : 70)) apply_hit(g, t, 60, 1);
+        int tp = (g->en[t].rng <= 60 ? 90 : 70) - (cur_feat(g) == FT_ASTEROID ? game_tune.ast_torp_pen : 0);
+        if ((int)(rnd(g) % 100) < tp) apply_hit(g, t, 60, 1);
         else say(g, "TORPEDO MISSED", 70);
         if (game_enemies_left(g)) enemy_phase(g);
     } else if (!strncmp(c, "SHD", 3)) {
         int add_s = a1 > 0 ? a1 : 20;
-        if (add_s > 100 - g->shield) add_s = 100 - g->shield;
-        if (add_s <= 0) { sfx(g, SFX_ERROR); say(g, "SHIELDS ALREADY FULL", 60); return; }
+        int scap = game_shield_cap(g);
+        if (add_s > scap - g->shield) add_s = scap - g->shield;
+        if (add_s <= 0) { sfx(g, SFX_ERROR); say(g, scap < 100 ? "STORM: SHIELDS CAPPED" : "SHIELDS ALREADY FULL", 60); return; }
         int cost = (add_s * game_tune.shield_cost_x10 + 9) / 10;
         if (g->energy < cost) { snprintf(m, sizeof m, "NEED %d ENERGY", cost); sfx(g, SFX_ERROR); say(g, m, 70); return; }
         g->energy -= cost; g->shield += add_s; g->last_cmd = 3;
@@ -1023,6 +1046,7 @@ static int tut_is_continue(int step) { return step == 1 || step == 2 || step == 
 static void tut_next(Game *g) { g->tut++; g->last_cmd = 0; }
 
 static void tut_setup(Game *g) {
+    memset(g->gal_feat, 0, sizeof g->gal_feat); memset(g->gal_fvis, 0, sizeof g->gal_fvis);
     memset(g->gal_n, 0, sizeof g->gal_n);
     memset(g->gal_heavy, 0, sizeof g->gal_heavy);
     int nx = g->gx >= 2 ? g->gx - 2 : g->gx + 2;   /* 2 つ離す: カーソルを少し動かしただけでは載らない */
@@ -1104,9 +1128,9 @@ static void ai_pick_command(Game *g) {
     int near_n = 0;
     for (int i = 0; i < MAX_EN; i++) if (g->en[i].alive && g->en[i].rng <= 72) near_n++;
     (void)near_n;
-    if (lock && !chg && g->shield < 60 && g->energy >= 70) snprintf(b, sizeof b, "SHD 60");   /* 狙われたら、先にシールドを張る(ターンを使わない) */
+    if (lock && !chg && g->shield < (game_shield_cap(g) < 80 ? game_shield_cap(g) - 10 : 60) && g->energy >= 70) snprintf(b, sizeof b, "SHD 60");   /* 狙われたら、先にシールドを張る(ターンを使わない) */
     else if (!chg && g->hull < 45 && g->energy >= 80) snprintf(b, sizeof b, "DC");           /* 退避すると 3 日失う。その前に直す */
-    else if (chg && g->shield < 70 && g->energy >= 40) snprintf(b, sizeof b, "SHD 40");   /* シールドは、ボスの溜めのときだけ */
+    else if (chg && g->shield < (game_shield_cap(g) < 80 ? game_shield_cap(g) - 10 : 70) && g->energy >= 40) snprintf(b, sizeof b, "SHD 40");   /* シールドは、ボスの溜めのときだけ */
     else if (heavy >= 0 && g->torps > 0 && g->en[heavy].rng < 70) snprintf(b, sizeof b, "TOR %d", heavy + 1);
     else {
         const Enemy *e = &g->en[tgt];
@@ -1162,7 +1186,7 @@ static void ai_think(Game *g, Input *ai) {
         int want = ai_map_target(g), wx = want % GN, wy = want / GN;
         if (g->cx != wx) { ai->pressed |= wx > g->cx ? IN_RIGHT : IN_LEFT; g->ai_wait = 10; g->ai_pos = 0; }
         else if (g->cy != wy) { ai->pressed |= wy > g->cy ? IN_DOWN : IN_UP; g->ai_wait = 10; g->ai_pos = 0; }
-        else if (!g->gal_known[want] && g->energy >= lscan_cost(g) + 150) { ai->text[0] = 'L'; ai->ntext = 1; g->ai_wait = 50; }   /* 余裕があれば、先に調べる */
+        else if (!g->gal_known[want] && !(g->gal_fvis[want] && g->gal_feat[want] == FT_NEBULA) && g->energy >= lscan_cost(g) + 150) { ai->text[0] = 'L'; ai->ntext = 1; g->ai_wait = 50; }   /* 余裕があれば、先に調べる */
         else if (g->ai_pos == 0) { g->ai_pos = 1; g->ai_wait = 60; }          /* 行き先を見せてから、ワープする */
         else { ai->pressed |= IN_OK; g->ai_pos = 0; g->ai_wait = 90; }
     }
@@ -1263,12 +1287,14 @@ static void update_core(Game *g, const Input *in) {
                 int ci = g->cy * GN + g->cx, cost = lscan_cost(g);
                 char sm[40];
                 if (g->gal_known[ci]) { sfx(g, SFX_ERROR); say(g, "ALREADY SCANNED", 60); }
+                else if (g->gal_feat[ci] == FT_NEBULA && g->gal_fvis[ci]) { sfx(g, SFX_ERROR); say(g, "NEBULA: SCANS FAIL. GO IN", 70); }
                 else if (g->energy < cost) { snprintf(sm, sizeof sm, "SCAN NEEDS %d ENERGY", cost); sfx(g, SFX_ERROR); say(g, sm, 80); }
                 else {
                     g->energy -= cost;
-                    int found = scan_at(g, g->cx, g->cy);
+                    int found = scan_at(g, g->cx, g->cy, 0);
                     sfx(g, SFX_SCAN);
-                    if (found > 0) snprintf(sm, sizeof sm, "SCAN: %d RAIDERS FOUND", found);
+                    if (g->gal_feat[ci] == FT_NEBULA) snprintf(sm, sizeof sm, "NEBULA BLOCKS THE SCAN");
+                    else if (found > 0) snprintf(sm, sizeof sm, "SCAN: %d RAIDERS FOUND", found);
                     else snprintf(sm, sizeof sm, "SCAN: NO ENEMIES NEAR");
                     say(g, sm, 100);
                 }
@@ -1659,6 +1685,9 @@ static void hud(const Game *g, Frame *f) {
     gfx_text(f, buf, 4, 47, 1, RGB(170, 190, 230));
     snprintf(buf, sizeof buf, "DAYS %d  NRG %d", g->days, g->energy);
     gfx_text(f, buf, 4, 57, 1, RGB(255, 225, 140));
+    if (cur_feat(g) == FT_ASTEROID) gfx_text(f, "ASTEROIDS: FOES MISS MORE", 4, 67, 1, RGB(210, 160, 90));
+    else if (cur_feat(g) == FT_STORM) { snprintf(buf, sizeof buf, "ION STORM: SHD MAX %d", game_tune.storm_cap); gfx_text(f, buf, 4, 67, 1, RGB(100, 210, 240)); }
+    else if (cur_feat(g) == FT_NEBULA) gfx_text(f, "NEBULA: SENSORS BLIND", 4, 67, 1, RGB(190, 130, 255));
     /* 右: 敵の一覧 */
     int row = 0;
     for (int i = 0; i < MAX_EN; i++) {
@@ -1759,14 +1788,18 @@ static void render_map(const Game *g, Frame *f) {
         for (int x = 0; x < GN; x++) {
             int i = y * GN + x, px = ox + x * cs, py = oy + y * cs;
             int known = g->gal_known[i];
-            gfx_rect(f, px, py, cs - 1, cs - 1, known ? RGB(16, 26, 52) : RGB(9, 12, 26));
+            int ft = g->gal_fvis[i] ? g->gal_feat[i] : FT_NONE;
+            static const uint16_t FTBG[4] = {0, RGB(48, 22, 78), RGB(60, 44, 24), RGB(16, 50, 70)};
+            static const uint16_t FTFG[4] = {0, RGB(190, 130, 255), RGB(210, 160, 90), RGB(100, 210, 240)};
+            gfx_rect(f, px, py, cs - 1, cs - 1, ft ? FTBG[ft] : known ? RGB(16, 26, 52) : RGB(9, 12, 26));
             char t[2] = {0, 0};
-            if (!known) gfx_text(f, "?", px + 8, py + 7, 1, RGB(80, 90, 120));
+            if (!known) gfx_text(f, "?", px + 8, py + 7, 1, ft ? FTFG[ft] : RGB(80, 90, 120));
             else if (g->gal_n[i] > 0) {
                 t[0] = (char)('0' + g->gal_n[i]);
                 gfx_text(f, t, px + 8, py + 7, 1, g->gal_heavy[i] ? RGB(255, 120, 255) : RGB(255, 90, 80));
                 if (g->gal_heavy[i]) gfx_rect(f, px + 2, py + 2, 3, 3, RGB(255, 120, 255));
             } else if (g->gal_base[i]) gfx_text(f, "B", px + 8, py + 7, 1, RGB(90, 255, 140));
+            else if (ft) { char gl[2] = {ft == FT_NEBULA ? 'N' : ft == FT_ASTEROID ? 'A' : 'S', 0}; gfx_text(f, gl, px + 8, py + 7, 1, FTFG[ft]); }
             else gfx_rect(f, px + 9, py + 9, 2, 2, RGB(70, 90, 130));
             if (g->gal_known[i] && g->gal_base[i] && g->gal_n[i] > 0) gfx_rect(f, px + cs - 6, py + 2, 3, 3, RGB(90, 255, 140));
             if (g->gal_known[i] && g->gal_siege[i]) {
@@ -1795,9 +1828,11 @@ static void render_map(const Game *g, Frame *f) {
     snprintf(b, sizeof b, "ENEMY LEFT %d", game_enemies_total(g));
     gfx_text(f, b, rx, 44, 1, RGB(255, 120, 100));
     int idx = g->cy * GN + g->cx;
-    snprintf(b, sizeof b, "TARGET %c%d", 'A' + g->cx, g->cy + 1);
+    int tft = g->gal_fvis[idx] ? g->gal_feat[idx] : FT_NONE;
+    snprintf(b, sizeof b, "TARGET %c%d  %s", 'A' + g->cx, g->cy + 1, game_feature_name(tft));
     gfx_text(f, b, rx, 62, 1, RGB(255, 225, 90));
-    if (!g->gal_known[idx]) {
+    if (!g->gal_known[idx] && tft == FT_NEBULA) gfx_text(f, "NEBULA: SCANS FAIL", rx, 72, 1, RGB(190, 130, 255));
+    else if (!g->gal_known[idx]) {
         char sc[40];
         snprintf(sc, sizeof sc, "NOT SCANNED  L: SCAN E%d", lscan_cost(g));
         gfx_text(f, sc, rx, 72, 1, g->energy >= lscan_cost(g) ? RGB(140, 200, 230) : RGB(140, 150, 180));

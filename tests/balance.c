@@ -52,7 +52,7 @@ static int unknown_around(const Game *g, int x, int y) {
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++) {
             int xx = x + dx, yy = y + dy;
-            if (xx >= 0 && yy >= 0 && xx < GN && yy < GN && !g->gal_known[yy * GN + xx]) n++;
+            if (xx >= 0 && yy >= 0 && xx < GN && yy < GN && !g->gal_known[yy * GN + xx] && !(g->gal_fvis[yy * GN + xx] && g->gal_feat[yy * GN + xx] == FT_NEBULA)) n++;   /* 星雲は、スキャンでは調べられない */
         }
     return n;
 }
@@ -141,10 +141,10 @@ static void battle_cmd(Game *g, Input *in, const Policy *p) {
     char b[24];
     if (p->retreat_hull && g->hull < p->retreat_hull) { type(in, "RET"); return; }
     if (g_lock == 2 && lock && !chg && g->energy >= 5) { type(in, "EVA"); return; }              /* lock=2: 回避で対応 */
-    if (g_lock == 1 && lock && g->shield < 60 && g->energy >= 70) { type(in, "SHD 60"); return; }   /* lock=1: シールドで対応(ターンを使わない) */
+    if (g_lock == 1 && lock && g->shield < (game_shield_cap(g) < 80 ? game_shield_cap(g) - 10 : 60) && g->energy >= 70) { type(in, "SHD 60"); return; }   /* lock=1: シールドで対応(ターンを使わない) */
     if (p->dc_hull && !chg && g->hull < p->dc_hull && g->energy >= game_tune.dc_cost + 20) { type(in, "DC"); return; }
-    if (p->shield_charge && chg && g->shield < 70 && g->energy >= 40) { type(in, "SHD 40"); return; }
-    if (p->shield_pre && g->shield < 60 && near_n >= 2 && g->energy > 100) { type(in, "SHD 40"); return; }
+    if (p->shield_charge && chg && g->shield < (game_shield_cap(g) < 80 ? game_shield_cap(g) - 10 : 70) && g->energy >= 40) { type(in, "SHD 40"); return; }
+    if (p->shield_pre && g->shield < (game_shield_cap(g) < 80 ? game_shield_cap(g) - 10 : 60) && near_n >= 2 && g->energy > 100) { type(in, "SHD 40"); return; }
     if (p->use_torp && heavy >= 0 && g->torps > 0 && g->en[heavy].rng <= 60) { snprintf(b, sizeof b, "TOR %d", heavy + 1); type(in, b); return; }
     const Enemy *e = &g->en[tgt];
     float eff = p->range_aware ? eff_of(e->rng) : 1.0f;
@@ -195,7 +195,7 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
                 int t = choose_target(&g, p);
                 g.cx = t % GN; g.cy = t / GN;
                 int sc = game_tune.lscan_base + game_tune.lscan_per * (abs(g.gx - g.cx) > abs(g.gy - g.cy) ? abs(g.gx - g.cx) : abs(g.gy - g.cy));
-                if (g_scan && !g.gal_known[t] && g.energy >= sc + 150) in.text[in.ntext++] = 'L';
+                if (g_scan && !g.gal_known[t] && !(g.gal_fvis[t] && g.gal_feat[t] == FT_NEBULA) && g.energy >= sc + 150) in.text[in.ntext++] = 'L';
                 else in.pressed |= IN_OK;
             } else if (g.state == ST_EVENT) in.text[in.ntext++] = event_yes(&g, p) ? 'Y' : 'N';
         }
@@ -238,7 +238,7 @@ static void set_tune(const char *kv) {
 #define T(name) if (!strcmp(k, #name)) { game_tune.name = v; return; }
     T(days) T(raider_dmg) T(heavy_dmg) T(charge_dmg) T(hit_near) T(hit_far) T(hit_near_evade) T(hit_far_evade)
     T(phaser_x10) T(shield_cost_x10) T(dc_cost) T(dc_heal) T(stock_base) T(stock_start) T(stock_max)
-    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free) T(lock_x10) T(lock_after) T(upg_stock) T(upg_days)
+    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free) T(feat_mask) T(feat_pct) T(ast_hit_pen) T(ast_torp_pen) T(storm_cap) T(lock_x10) T(lock_after) T(upg_stock) T(upg_days)
 #undef T
     fprintf(stderr, "unknown tune: %s\n", k);
     exit(2);

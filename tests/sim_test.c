@@ -430,6 +430,37 @@ static int test_stats(void) {
     return a && b && c && d && e && f;
 }
 
+static int test_features(void) {
+    static Game g, h;
+    game_init(&g, 111); g.next_gal = 4242; game_new(&g);
+    game_init(&h, 222); h.next_gal = 4242; game_new(&h);
+    int a = !memcmp(g.gal_feat, h.gal_feat, sizeof g.gal_feat);          /* 同じ番号なら、同じ特徴 */
+    int n = 0, base_or_start = 0;
+    for (int i = 0; i < GN * GN; i++) { n += g.gal_feat[i] != 0; if (g.gal_feat[i] && (g.gal_base[i] || i == g.gy * GN + g.gx)) base_or_start = 1; }
+    int b = n > 0 && !base_or_start;                                      /* 特徴があり、基地と出発点にはない */
+    /* 星雲の中は、スキャンでは分からない。入ると分かる */
+    static Game s;
+    game_init(&s, 5); game_new(&s);
+    memset(s.gal_feat, 0, sizeof s.gal_feat); memset(s.gal_known, 0, sizeof s.gal_known); memset(s.gal_fvis, 0, sizeof s.gal_fvis);
+    int cx = s.gx > 1 ? s.gx - 1 : s.gx + 1, cy = s.gy, ni = cy * GN + cx;
+    s.gal_feat[ni] = FT_NEBULA; s.gal_n[ni] = 2;
+    s.cx = cx; s.cy = cy; s.energy = 300;
+    feed(&s, "L", 0, 1);
+    int c = !s.gal_known[ni] && s.gal_fvis[ni] && s.energy < 300;         /* 調べても星雲は分からないが、あることは見える */
+    int e1 = s.energy;
+    feed(&s, "L", 0, 1);
+    int d = s.energy == e1;                                               /* 続けて調べても、エネルギーは減らない */
+    feed(&s, "", IN_OK, 120);                                             /* 入る: 敵に奇襲される */
+    int e = s.state == ST_PLAY && s.gal_known[ni];
+    /* イオン嵐の中は、シールドの上限が低い。ほかは 100 */
+    s.cur = ni; s.gal_feat[ni] = FT_STORM;
+    int f = game_shield_cap(&s) == game_tune.storm_cap && game_tune.storm_cap < 100;
+    s.gal_feat[ni] = FT_ASTEROID; int gg = game_shield_cap(&s) == 100;
+    printf("galaxy features: %s\n", a && b && c && d && e && f && gg ? "ok" : "NG");
+    if (!(a && b && c && d && e && f && gg)) printf("  a%d b%d c%d d%d e%d f%d g%d (n=%d state=%d)\n", a, b, c, d, e, f, gg, n, s.state);
+    return a && b && c && d && e && f && gg;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -482,5 +513,6 @@ int main(void) {
     int striker_ok = test_striker();
     int save_ok = test_suspend_save();
     int stats_ok = test_stats();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok) ? 0 : 1;
+    int feat_ok = test_features();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && feat_ok) ? 0 : 1;
 }
