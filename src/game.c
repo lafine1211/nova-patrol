@@ -448,7 +448,7 @@ static void challenge_finish(Game *g) {
 }
 static void challenge_text(const Game *g, char *out, size_t n) {
     switch (g->ch_kind) {
-    case CH_QUICK: snprintf(out, n, "BONUS: %d TURNS", g->ch_val); break;
+    case CH_QUICK: snprintf(out, n, "BONUS: %d TURN%s", g->ch_val, g->ch_val == 1 ? "" : "S"); break;
     case CH_UNHURT: snprintf(out, n, "BONUS: NO DAMAGE"); break;
     case CH_TORPONLY: snprintf(out, n, "BONUS: TORPS ONLY"); break;
     case CH_THRIFTY: snprintf(out, n, "BONUS: UNDER %d NRG", g->ch_val); break;
