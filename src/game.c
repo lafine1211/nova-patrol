@@ -1940,6 +1940,59 @@ static void draw_result(const Game *g, Frame *f, int win) {
     }
 }
 
+/* シールドの色: 張られている間、戦闘の背景に青みを、ごく薄く重ねる。縁ほど少し濃く(泡のように)、
+   シールドが減ると薄くなる。被弾した瞬間は、少しだけ明るくなる */
+static void shield_tint(const Game *g, Frame *f) {
+    if (g->shield <= 0) return;
+    int a0 = g->shield * 30 / 100;                                  /* 0..30 / 256: 最大でも約 12% */
+    int dt = g->tick - g->last_hit;
+    if (g->last_hit > 0 && dt >= 0 && dt < 10) a0 += (10 - dt) * 4;   /* 被弾の瞬間 */
+    if (a0 < 2) return;
+    const int tr = 70 >> 3, tg = 150 >> 2, tb = 255 >> 3;           /* 青みがかった色(RGB565 の各成分) */
+    for (int y = 0; y < VIEW_H; y++) {
+        int dy = (y - VIEW_H / 2) * 256 / (VIEW_H / 2);              /* -256..256 */
+        for (int x = 0; x < SCR_W; x++) {
+            int dx = (x - SCR_W / 2) * 256 / (SCR_W / 2);
+            int d2 = (dx * dx + dy * dy) >> 8;                       /* 0..512。縁ほど大きい */
+            int e = d2 > 256 ? 256 : d2;
+            int a = a0 * (100 + 156 * e / 256) / 256;               /* 中央は 4 割、縁は全力 */
+            if (a <= 0) continue;
+            uint16_t p = f->px[y][x];
+            int r = (p >> 11) & 31, gg = (p >> 5) & 63, b = p & 31;
+            r += ((tr - r) * a) >> 8; gg += ((tg - gg) * a) >> 8; b += ((tb - b) * a) >> 8;
+            f->px[y][x] = (uint16_t)((r << 11) | (gg << 5) | b);
+        }
+    }
+}
+
+/* イオン嵐のノイズ: 細かい火花、流れる筋、ときどき走る稲妻。時間だけで決まる(状態を変えない) */
+static unsigned hsh(unsigned a) { a ^= a >> 16; a *= 0x7feb352du; a ^= a >> 15; a *= 0x846ca68bu; a ^= a >> 16; return a; }
+static void storm_noise(const Game *g, Frame *f) {
+    unsigned t = (unsigned)g->tick;
+    static const uint16_t SP[4] = {RGB(120, 225, 255), RGB(235, 245, 255), RGB(70, 150, 205), RGB(40, 100, 150)};
+    for (unsigned i = 0; i < 100; i++) {   /* 火花 */
+        unsigned h = hsh(t * 977u + i * 7919u);
+        int x = (int)(h % SCR_W), y = (int)((h >> 10) % VIEW_H);
+        gfx_pixel(f, x, y, SP[(h >> 20) & 3]);
+        if (((h >> 24) & 7) == 0) gfx_pixel(f, x + 1, y, SP[(h >> 20) & 3]);
+    }
+    for (unsigned k = 0; k < 3; k++) {   /* 流れる筋 */
+        unsigned h = hsh((t / 2u) * 31u + k * 104729u);
+        int y = (int)(h % VIEW_H), x = (int)((h >> 8) % SCR_W), len = 16 + (int)((h >> 17) % 60);
+        gfx_rect(f, x, y, len, 1, RGB(36, 96, 136));
+    }
+    if (t % 130u < 3u) {   /* 稲妻: 130 フレームに 1 回、3 フレームだけ */
+        unsigned h = hsh(t / 130u + 17u);
+        int x = 30 + (int)(h % 260);
+        for (int y = 0; y < 120; y += 10) {
+            h = hsh(h + (unsigned)y);
+            x += (int)(h % 17u) - 8;
+            gfx_rect(f, x, y, 2, 11, RGB(220, 240, 255));
+            gfx_rect(f, x - 1, y, 1, 11, RGB(90, 170, 230));
+        }
+    }
+}
+
 /* 記録の画面: 難易度ごとの成績と、通算 */
 static void draw_stats(const Game *g, Frame *f) {
     char b[64];
@@ -2031,6 +2084,8 @@ void game_render(const Game *g, Frame *f) {
     else {
         float streak = under == ST_WARP ? (float)(45 - (g->warp_t > 45 ? 45 : g->warp_t)) / 8.0f + 1.0f : 0;
         draw_world(g, f, streak);
+        if (under == ST_PLAY) shield_tint(g, f);   /* シールド展開中の背景の色 */
+        if (under == ST_PLAY && cur_feat(g) == FT_STORM) storm_noise(g, f);   /* 画面の文字より下に重ねる */
         if (under != ST_WARP) hud(g, f);
         buttons(g, f);
     }
