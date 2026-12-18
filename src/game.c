@@ -1578,8 +1578,10 @@ static void hud(const Game *g, Frame *f) {
     {   /* 予告が出ている間は、対応を消えない表示で示す */
         int charge = 0, lock = 0;
         for (int i = 0; i < MAX_EN; i++) { if (g->en[i].alive && g->en[i].chg == 1) charge = 1; if (g->en[i].alive && g->en[i].chg == 2) lock = 1; }
-        if ((charge || lock) && !g->bphase && (g->tick / 10) % 2 == 0)
-            gfx_text_center(f, charge ? "WARBIRD CHARGING: RAISE SHIELDS WITH SHD" : "LOCKED ON: EVADE WITH EVA", CX, 103, 1, charge ? RGB(255, 110, 100) : RGB(255, 200, 90));
+        if (!g->bphase && (g->tick / 10) % 2 == 0) {   /* ボスの溜めと狙われが重なったら、2 行とも出す */
+            if (charge) gfx_text_center(f, "WARBIRD CHARGING: RAISE SHIELDS WITH SHD", CX, lock ? 94 : 103, 1, RGB(255, 110, 100));
+            if (lock) gfx_text_center(f, "LOCKED ON: EVADE WITH EVA", CX, 103, 1, RGB(255, 200, 90));
+        }
     }
     if (g->msg_t > 0) gfx_text_center(f, g->msg, CX, 113, 1, RGB(255, 245, 160));
     /* コマンド行 */
