@@ -1,6 +1,7 @@
 #ifndef GAME_H
 #define GAME_H
 #include "gfx.h"
+#include <stddef.h>
 
 #define TICKS_PER_SEC 30
 #define VIEW_H 140
@@ -92,6 +93,7 @@ typedef struct {
     int lvl, lvl_set, rec_best[LV_COUNT], rec_rank[LV_COUNT], rec_clear[LV_COUNT], rec_dirty;
     /* 1 回の遊びの成績 */
     int wrecks, saved, bases_lost, refills, min_hull, boss_t, score, rank, medals, new_best;
+    int can_continue, cont_days, cont_enemies, cont_lvl, want_load, ckpt, save_clear;   /* 途中保存: 続きがあるか、その要約、読み込みの要求、保存の合図、消す合図 */
     int upg, ref_sel;   /* 強化の済み、強化画面のカーソル */
     int medal_live, toast_t, toast_bad;   /* 勲章がいま狙える状態か、途中の知らせ */
     char toast[40];
@@ -123,6 +125,12 @@ int game_rank_of(int raw, int lvl);                /* 倍率をかける前の�
 void game_record_get(const Game *g, int *v);    /* 記録 -> 保存用の数列(RECORD_N 個) */
 void game_record_set(Game *g, const int *v);
 #define RECORD_N (LV_COUNT * 3 + 3)
+/* 途中保存。ゲームの状態をそのまま取り出す(ファイルの読み書きは端末側) */
+size_t game_snapshot_size(void);
+void game_snapshot(const Game *g, void *out);
+int game_restore(Game *g, const void *in, size_t n);   /* 1: 成功。記録・難易度・音の設定は、いまのまま残す */
+int game_snapshot_info(const void *in, size_t n, int *days, int *enemies, int *lvl);   /* 1: 読める保存 */
+int game_in_progress(const Game *g);                   /* 保存する価値のある遊びの最中か */
 void game_set_today(Game *g, int ymd);     /* 毎日の銀河の日付(年月日)。端末の時計から */
 
 #endif

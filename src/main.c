@@ -1,11 +1,19 @@
 #include "game.h"
 #include "platform.h"
 #include "record.h"
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 static Game game;
 static Frame frame;
+static unsigned char *snap;   /* 途中保存の読み書き用 */
+
+static void save_now(void) {
+    if (!snap || !game_in_progress(&game)) return;
+    game_snapshot(&game, snap);
+    save_write(snap, game_snapshot_size());
+}
 
 int main(void) {
     if (pf_init() != 0) return 1;
@@ -13,6 +21,14 @@ int main(void) {
     {
         int rv[RECORD_N];
         if (rec_load(rv, RECORD_N) == RECORD_N) game_record_set(&game, rv);
+    }
+    snap = malloc(game_snapshot_size());
+    if (snap) {   /* 続きがあれば、タイトルの先頭に CONTINUE を出す。読めない保存は捨てる */
+        int n = save_read(snap, game_snapshot_size());
+        int days, enemies, lvl;
+        if (n > 0 && game_snapshot_info(snap, (size_t)n, &days, &enemies, &lvl)) {
+            game.can_continue = 1; game.cont_days = days; game.cont_enemies = enemies; game.cont_lvl = lvl;
+        } else if (n > 0) save_delete();
     }
     unsigned prev = 0, next = pf_ms();
     int day_tick = 0;
@@ -34,6 +50,13 @@ int main(void) {
             day_tick = TICKS_PER_SEC * 60;
         }
         game_update(&game, &in);
+        if (game.want_load) {   /* CONTINUE */
+            int n = snap ? save_read(snap, game_snapshot_size()) : 0;
+            if (!(n > 0 && game_restore(&game, snap, (size_t)n))) { game.can_continue = 0; save_delete(); }
+            game.want_load = 0;
+        }
+        if (game.save_clear) { save_delete(); game.can_continue = 0; game.save_clear = 0; }   /* 勝ち負けが決まった */
+        if (game.ckpt) { save_now(); game.ckpt = 0; }                                         /* 銀河マップに戻った */
         if (game.rec_dirty) {
             int rv[RECORD_N];
             game_record_get(&game, rv);
@@ -50,6 +73,8 @@ int main(void) {
         if (next > now) pf_sleep_ms(next - now);
         else next = now;
     }
+    save_now();   /* 遊びの最中に終わるときは、そこから続けられるように保存する */
     pf_shutdown();
+    free(snap);
     return 0;
 }

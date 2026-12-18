@@ -344,6 +344,49 @@ static int test_striker(void) {
     return a && b && c;
 }
 
+static int test_suspend_save(void) {
+    static Game g, h;
+    static unsigned char buf[16384];
+    if (game_snapshot_size() > sizeof buf) { printf("suspend save: buffer too small\n"); return 0; }
+    game_init(&g, 61);
+    g.lvl = LV_HARD; g.lvl_set = 1;
+    game_new(&g);
+    g.days = 17; g.energy = 123; g.upg = UP_SHIELD | UP_ENGINE; g.wrecks = 1; g.kills = 4;
+    g.rec_best[LV_NORMAL] = 999;
+    g.prev_state = ST_MAP; g.state = ST_PAUSE;           /* 一時停止中の保存 */
+    game_snapshot(&g, buf);
+    size_t n = game_snapshot_size();
+    int days, enemies, lvl;
+    int a = game_snapshot_info(buf, n, &days, &enemies, &lvl) && days == 17 && enemies == game_enemies_total(&g) && lvl == LV_HARD;
+    game_init(&h, 5);                                     /* 別の遊びの途中から、続きを読む */
+    h.mute = 1; h.rec_best[LV_NORMAL] = 4321; h.today = 20261220;
+    int b = game_restore(&h, buf, n);
+    int c = b && h.state == ST_MAP && h.days == 17 && h.energy == 123 && h.upg == (UP_SHIELD | UP_ENGINE) && h.wrecks == 1 && h.kills == 4
+            && !memcmp(h.gal_n, g.gal_n, sizeof h.gal_n) && h.gal_id == g.gal_id && h.lvl == LV_HARD;
+    int d = h.mute == 1 && h.rec_best[LV_NORMAL] == 4321 && h.today == 20261220 && !h.quit && !h.can_continue;   /* 設定と記録は、いまのまま */
+    buf[100] ^= 0x5a;                                     /* こわれた保存は読まない */
+    int e = !game_restore(&h, buf, n) && !game_snapshot_info(buf, n, &days, &enemies, &lvl);
+    buf[100] ^= 0x5a;
+    int f = !game_restore(&h, buf, n - 1);                /* 大きさが違っても読まない */
+    /* タイトル: 続きがあれば先頭に CONTINUE。START はその次になる */
+    static Game t;
+    game_init(&t, 71); t.can_continue = 1; t.cont_days = 17; t.cont_enemies = 5; t.cont_lvl = LV_NORMAL;
+    feed(&t, "", IN_OK, 0);
+    int i = t.want_load == 1 && t.state == ST_TITLE;
+    t.want_load = 0; feed(&t, "X", 0, 0); feed(&t, "", IN_OK, 0);
+    int j = t.state == ST_BRIEF;                          /* 2 番目は START GAME */
+    int k = game_in_progress(&g) && !game_in_progress(&t);
+    /* 勝ち負けが決まったら、保存を消す合図が出る */
+    static Game w;
+    game_init(&w, 81); game_new(&w);
+    memset(w.gal_n, 0, sizeof w.gal_n); memset(w.en, 0, sizeof w.en);
+    w.state = ST_PLAY; w.win_t = 100;
+    feed(&w, "", 0, 1);
+    int l = w.state == ST_WIN && w.save_clear;
+    printf("suspend save: %s\n", a && c && d && e && f && i && j && k && l ? "ok" : "NG");
+    return a && c && d && e && f && i && j && k && l;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -394,5 +437,6 @@ int main(void) {
     int refit_ok = test_refit();
     int scan_ok = test_long_scan();
     int striker_ok = test_striker();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok) ? 0 : 1;
+    int save_ok = test_suspend_save();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok) ? 0 : 1;
 }

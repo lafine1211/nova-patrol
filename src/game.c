@@ -49,6 +49,59 @@ const char *game_rank_name(int rank) {
 }
 /* ランクは難易度の倍率をかける前の点数で決める(どの難易度でも S を狙える) */
 static const int LV_RANK_SHIFT[LV_COUNT] = {200, 0, -60};   /* 易しいほど、ランクの基準を高くする */
+/* ---------- 途中保存 ---------- */
+#define SNAP_MAGIC 0x5654504Eu
+#define SNAP_VER 1u
+typedef struct { unsigned magic, ver, size, sum; Game g; } Snap;
+
+static unsigned snap_sum(const Game *g) {
+    const unsigned char *p = (const unsigned char *)g;
+    unsigned s = 2166136261u;
+    for (size_t i = 0; i < sizeof *g; i++) { s ^= p[i]; s *= 16777619u; }
+    return s;
+}
+size_t game_snapshot_size(void) { return sizeof(Snap); }
+void game_snapshot(const Game *g, void *out) {
+    Snap *s = out;
+    memset(s, 0, sizeof *s);
+    s->magic = SNAP_MAGIC; s->ver = SNAP_VER; s->size = (unsigned)sizeof(Game);
+    s->g = *g;
+    s->g.nsfx = 0; s->g.want_load = 0; s->g.ckpt = 0; s->g.save_clear = 0; s->g.quit = 0;
+    if (s->g.state == ST_PAUSE) s->g.state = s->g.prev_state;   /* 一時停止中に終わっても、続きは再開から */
+    s->sum = snap_sum(&s->g);
+}
+static int snap_ok(const void *in, size_t n) {
+    const Snap *s = in;
+    return n == sizeof(Snap) && s->magic == SNAP_MAGIC && s->ver == SNAP_VER && s->size == (unsigned)sizeof(Game) && s->sum == snap_sum(&s->g)
+           && s->g.state >= 0 && s->g.state <= ST_REFIT;
+}
+int game_snapshot_info(const void *in, size_t n, int *days, int *enemies, int *lvl) {
+    if (!snap_ok(in, n)) return 0;
+    const Snap *s = in;
+    *days = s->g.days; *enemies = game_enemies_total(&s->g); *lvl = s->g.lvl;
+    return 1;
+}
+int game_restore(Game *g, const void *in, size_t n) {
+    if (!snap_ok(in, n)) return 0;
+    const Snap *s = in;
+    Game keep = *g;
+    *g = s->g;
+    g->mute = keep.mute; g->today = keep.today;
+    g->lvl = keep.lvl; g->lvl_set = keep.lvl_set;
+    memcpy(g->rec_best, keep.rec_best, sizeof g->rec_best);
+    memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
+    memcpy(g->rec_clear, keep.rec_clear, sizeof g->rec_clear);
+    g->rec_starts = keep.rec_starts; g->rec_daily_ymd = keep.rec_daily_ymd; g->rec_daily_best = keep.rec_daily_best; g->rec_dirty = keep.rec_dirty;
+    g->lvl = s->g.lvl;   /* 続きは、保存したときの難易度で */
+    g->can_continue = 0; g->want_load = 0; g->nsfx = 0; g->quit = 0;
+    return 1;
+}
+int game_in_progress(const Game *g) {
+    if (g->tut || g->demo) return 0;
+    int st = g->state == ST_PAUSE ? g->prev_state : g->state;
+    return st == ST_MAP || st == ST_PLAY || st == ST_EVENT || st == ST_REFIT || st == ST_WARP;
+}
+
 /* いまの場面に合う曲。ボスがいれば重い曲、船体が危なければ警報のような曲 */
 const char *game_music(const Game *g) {
     if (g->mute) return "";
@@ -499,6 +552,7 @@ void game_init(Game *g, unsigned seed) {
     memcpy(g->rec_clear, keep.rec_clear, sizeof g->rec_clear);
     g->rec_dirty = keep.rec_dirty;
     g->next_gal = keep.next_gal;
+    g->can_continue = keep.can_continue; g->cont_days = keep.cont_days; g->cont_enemies = keep.cont_enemies; g->cont_lvl = keep.cont_lvl;
     g->today = keep.today; g->rec_starts = keep.rec_starts;
     g->rec_daily_ymd = keep.rec_daily_ymd; g->rec_daily_best = keep.rec_daily_best;
     g->rng = seed ? seed : 1;
@@ -1141,10 +1195,18 @@ static void update_core(Game *g, const Input *in) {
             if (in->pressed & IN_LEFT) { g->lvl = (g->lvl + LV_COUNT - 1) % LV_COUNT; sfx(g, SFX_MOVE); }
             if (in->pressed & IN_RIGHT) { g->lvl = (g->lvl + 1) % LV_COUNT; sfx(g, SFX_MOVE); }
             if (up || down) sfx(g, SFX_MOVE);
-            if (up) g->menu = (g->menu + 3) % 4;
-            else if (down) g->menu = (g->menu + 1) % 4;
+            int n = 4 + g->can_continue;   /* 続きがあれば、先頭に CONTINUE が加わる */
+            if (g->menu >= n) g->menu = 0;
+            if (up) g->menu = (g->menu + n - 1) % n;
+            else if (down) g->menu = (g->menu + 1) % n;
         }
-        if (in->pressed & IN_OK) { int keep = g->mute; start_mode(g, g->menu == 0 ? 0 : g->menu == 1 ? 3 : g->menu == 2 ? 1 : 2); g->mute = keep; sfx(g, SFX_SELECT); }
+        if ((in->pressed & IN_OK) && g->can_continue && g->menu == 0) { g->want_load = 1; sfx(g, SFX_SELECT); }   /* 読み込みは端末側 */
+        else if (in->pressed & IN_OK) {
+            int item = g->menu - g->can_continue;
+            int keep = g->mute;
+            start_mode(g, item == 0 ? 0 : item == 1 ? 3 : item == 2 ? 1 : 2);
+            g->mute = keep; sfx(g, SFX_SELECT);
+        }
         else if (in->pressed & IN_ESC) g->quit = 1;
         break;
     case ST_BRIEF:
@@ -1282,6 +1344,9 @@ void game_update(Game *g, const Input *in) {
     update_core(g, &local);
     if (g->toast_t > 0) g->toast_t--;
     if (g->state == ST_MAP || g->state == ST_PLAY) medal_update(g);
+    /* 途中保存の合図: 銀河マップに戻ったら保存、勝ち負けが決まったら保存を消す */
+    if (g->state == ST_MAP && before != ST_MAP && before != ST_PAUSE && before != ST_TITLE && !g->tut && !g->demo) g->ckpt = 1;
+    if ((g->state == ST_WIN || g->state == ST_LOSE) && before != g->state) g->save_clear = 1;
     if (g->state != before) {
         if (g->state == ST_WIN) { finish_win(g); sfx(g, SFX_WIN); vox(g, VOX_COMPLETE, 1); }
         else if (g->state == ST_LOSE) { sfx(g, SFX_LOSE); vox(g, VOX_FAILED, 1); }
@@ -1822,25 +1887,29 @@ void game_render(const Game *g, Frame *f) {
         gfx_text_center(f, "F/X:SELECT  Z/C:LEVEL  ENTER:GO  ESC:QUIT", CX, 153, 1, RGB(170, 190, 230));
         gfx_text_center(f, "NOVA PATROL", CX, 20, 3, RGB(130, 200, 255));
         gfx_text_center(f, "GALAXY PATROL IN 3D", CX, 46, 1, RGB(200, 210, 240));
-        static const char *const ITEMS[4] = {"START GAME", "DAILY GALAXY", "TUTORIAL", "AUTOPLAY DEMO"};
-        for (int i = 0; i < 4; i++) {
-            int y = 59 + i * 12, sel = i == g->menu;
-            gfx_text_center(f, ITEMS[i], CX, y, 1, sel ? RGB(255, 230, 120) : RGB(150, 165, 200));
-            if (sel && (g->tick / 12) % 2 == 0) gfx_text(f, ">", CX - gfx_text_width(ITEMS[i], 1) / 2 - 12, y, 1, RGB(255, 230, 120));
+        static const char *const ITEMS[5] = {"CONTINUE", "START GAME", "DAILY GALAXY", "TUTORIAL", "AUTOPLAY DEMO"};
+        int n = 4 + g->can_continue, first = g->can_continue ? 0 : 1, step = n == 5 ? 11 : 12;
+        for (int i = 0; i < n; i++) {
+            int y = (n == 5 ? 57 : 59) + i * step, sel = i == g->menu;
+            const char *label = ITEMS[first + i];
+            gfx_text_center(f, label, CX, y, 1, sel ? RGB(255, 230, 120) : RGB(150, 165, 200));
+            if (sel && (g->tick / 12) % 2 == 0) gfx_text(f, ">", CX - gfx_text_width(label, 1) / 2 - 12, y, 1, RGB(255, 230, 120));
         }
         {
             static const uint16_t LVCOL[LV_COUNT] = {RGB(120, 230, 150), RGB(255, 230, 120), RGB(255, 120, 110)};
             char dm[56];
             snprintf(dm, sizeof dm, "< %s >", game_level_name(g->lvl));
-            gfx_text_center(f, dm, CX, 110, 1, LVCOL[g->lvl]);
-            if (g->menu == 1) {   /* 毎日の銀河: 今日の番号と、今日のベスト */
+            gfx_text_center(f, dm, CX, n == 5 ? 113 : 110, 1, LVCOL[g->lvl]);
+            int item = g->menu - g->can_continue;   /* -1: CONTINUE、0: START、1: DAILY ... */
+            if (item < 0) snprintf(dm, sizeof dm, "SAVED: %d DAYS LEFT  %d RAIDERS  %s", g->cont_days, g->cont_enemies, game_level_name(g->cont_lvl));
+            else if (item == 1) {   /* 毎日の銀河: 今日の番号と、今日のベスト */
                 int ymd = g->today > 0 ? g->today : 20260101;
                 int best = g->rec_daily_ymd == ymd ? g->rec_daily_best : 0;
                 if (best > 0) snprintf(dm, sizeof dm, "TODAY NO. %d   BEST %d", daily_id(ymd), best);
                 else snprintf(dm, sizeof dm, "TODAY NO. %d   NOT PLAYED YET", daily_id(ymd));
             } else if (g->rec_best[g->lvl] > 0) snprintf(dm, sizeof dm, "BEST %s %d  CLEARS %d  GAMES %d", game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl], g->rec_clear[g->lvl], g->rec_starts);
             else snprintf(dm, sizeof dm, "CLEAR THE GALAXY IN %d DAYS", game_start_days(g));
-            gfx_text_center(f, dm, CX, 124, 1, RGB(120, 140, 185));
+            gfx_text_center(f, dm, CX, n == 5 ? 126 : 124, 1, RGB(120, 140, 185));
         }
         gfx_text_center(f, "F/X:SELECT  Z/C:LEVEL  ENTER:GO  ESC:QUIT", CX, 153, 1, RGB(170, 190, 230));
         return;
@@ -1868,7 +1937,7 @@ void game_render(const Game *g, Frame *f) {
     if (g->state == ST_PAUSE) {
         char b[32];
         snprintf(b, sizeof b, "A: AUTO %s   M: SOUND %s", g->autop ? "ON" : "OFF", g->mute ? "OFF" : "ON");
-        overlay(f, "PAUSED", b, "ENTER: RESUME  ESC: QUIT");
+        overlay(f, "PAUSED", b, (g->tut || g->demo) ? "ENTER: RESUME  ESC: QUIT" : "ENTER: RESUME  ESC: SAVE, QUIT");
     }
     if (g->toast_t > 0 && (g->state == ST_MAP || g->state == ST_PLAY)) {   /* 勲章の知らせ */
         uint16_t col = g->toast_bad ? RGB(255, 130, 110) : RGB(255, 230, 90);
