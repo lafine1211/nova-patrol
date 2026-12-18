@@ -1986,7 +1986,18 @@ void game_render(const Game *g, Frame *f) {
         gfx_rect(f, 0, VIEW_H, SCR_W, SCR_H - VIEW_H, RGB(14, 16, 26));
         gfx_rect(f, 0, VIEW_H, SCR_W, 1, RGB(70, 90, 140));
         gfx_text_center(f, "NOVA PATROL", CX, 20, 3, RGB(130, 200, 255));
-        gfx_text_center(f, "GALAXY PATROL IN 3D", CX, 46, 1, RGB(200, 210, 240));
+        {   /* 題名の下の飾り罫: 中央にひし形、両端に短い縦線 */
+            const uint16_t c1 = RGB(120, 190, 255), c2 = RGB(60, 100, 160);
+            gfx_rect(f, 36, 49, 112, 1, c1); gfx_rect(f, 172, 49, 112, 1, c1);
+            gfx_rect(f, 60, 52, 88, 1, c2); gfx_rect(f, 172, 52, 88, 1, c2);
+            gfx_rect(f, 36, 46, 1, 7, c1); gfx_rect(f, 283, 46, 1, 7, c1);
+            for (int d = 0; d < 5; d++) {   /* ひし形(高さ 9) */
+                int w = d <= 2 ? d : 4 - d;
+                gfx_rect(f, CX - w, 46 + d, 2 * w + 1, 1, RGB(255, 230, 120));
+                gfx_rect(f, CX - w, 54 - d, 2 * w + 1, 1, RGB(255, 230, 120));
+            }
+            gfx_rect(f, 150, 50, 3, 1, c2); gfx_rect(f, 167, 50, 3, 1, c2);
+        }
         static const char *const ITEMS[5] = {"CONTINUE", "START GAME", "DAILY GALAXY", "TUTORIAL", "AUTOPLAY DEMO"};
         int n = 4 + g->can_continue, first = g->can_continue ? 0 : 1, step = n == 5 ? 11 : 12;
         for (int i = 0; i < n; i++) {
