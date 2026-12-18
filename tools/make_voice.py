@@ -33,6 +33,7 @@ PHRASES = {
     "v_ambush": "Ambush",
     "v_ally": "Allied patrol arriving",
     "v_warbird": "Warbird destroyed",
+    "v_lock_on": "Locked on. Evade",
 }
 
 

@@ -19,6 +19,7 @@ Tune game_tune = {
     .shield_absorb_x10 = 10, .shield_regen = 0, .shield_free = 1,
     .upg_stock = 2, .upg_days = 2,
     .lscan_base = 8, .lscan_per = 3,
+    .lock_x10 = 15, .lock_after = 1,
 };
 
 #define FOCAL 150.0f
@@ -207,7 +208,7 @@ const char *game_sfx_name(int id) {
                                               "shield_hit", "hull_hit", "shield_up", "evade", "warp", "alert", "clear", "win", "lose", "medal", "scan",
                                               "v_red_alert", "v_torpedo", "v_destroyed", "v_shields_up", "v_evade", "v_charging",
                                               "v_hull_critical", "v_low_energy", "v_sector_clear", "v_warping", "v_docking",
-                                              "v_complete", "v_failed", "v_base_attack", "v_reinforce", "v_ambush", "v_ally", "v_warbird"};
+                                              "v_complete", "v_failed", "v_base_attack", "v_reinforce", "v_ambush", "v_ally", "v_warbird", "v_lock_on"};
     return id > 0 && id < SFX_COUNT ? N[id] : "";
 }
 
@@ -629,10 +630,11 @@ static void apply_hit(Game *g, int idx, int dmg, int kind) {
     say(g, m, 90);
 }
 
-static void enemy_fire(Game *g, Enemy *e, int dmg) {
+/* force: -1 なら通常の命中判定、0 なら必ず外れ、1 なら必ず当たる(狙い撃ち) */
+static void enemy_fire_ex(Game *g, Enemy *e, int dmg, int force) {
     int far = e->rng > 72;   /* 遠い敵の弾は、当たりにくい */
     int chance = far ? (g->evading ? game_tune.hit_far_evade : game_tune.hit_far) : (g->evading ? game_tune.hit_near_evade : game_tune.hit_near);
-    int hit = (int)(rnd(g) % 100) < chance;
+    int hit = force >= 0 ? force : (int)(rnd(g) % 100) < chance;
     sfx(g, SFX_ENEMY_FIRE);
     for (int b = 0; b < MAX_BOLT; b++)
         if (g->bolt[b].life <= 0) {
@@ -644,6 +646,7 @@ static void enemy_fire(Game *g, Enemy *e, int dmg) {
             return;
         }
 }
+static void enemy_fire(Game *g, Enemy *e, int dmg) { enemy_fire_ex(g, e, dmg, -1); }
 
 static void ally_arrives(Game *g) {
     int best = -1;
@@ -678,10 +681,22 @@ static void enemy_phase(Game *g) {
         Enemy *e = &g->en[i];
         if (!e->alive) continue;
         if (g->tut > 0 && g->tut < 11) { if (e->rng > 72) e->goal = e->rng - 24; continue; }
-        if (e->chg) { enemy_fire(g, e, enemy_dmg(g, e, 1)); e->chg = 0; }
-        else if (e->rng > 72) { e->goal = e->rng - 24; enemy_fire(g, e, enemy_dmg(g, e, 0)); }   /* 近づきながら、遠くからも撃つ */
+        if (e->chg == 2) {   /* ストライカーの狙い撃ち: 回避すれば当たらない。回避しなければ必ず当たる */
+            enemy_fire_ex(g, e, enemy_dmg(g, e, 0) * game_tune.lock_x10 / 10, g->evading ? 0 : 1);
+            if (g->evading) { sfx(g, SFX_EVADE); say(g, "LOCK-ON EVADED!", 70); }
+            e->chg = 0;
+        }
+        else if (e->chg) { enemy_fire(g, e, enemy_dmg(g, e, 1)); e->chg = 0; }
+        else if (!e->heavy && e->var == 1 && e->lk >= game_tune.lock_after) {   /* えんじ色の敵は、3 ターンに 1 回、狙いを定める */
+            e->chg = 2; e->lk = 0;
+            sfx(g, SFX_ALERT); vox(g, VOX_LOCK_ON, 1);
+            char lm[40];
+            snprintf(lm, sizeof lm, "STRIKER %d LOCKING ON! EVADE", (int)(e - g->en) + 1);
+            say(g, lm, 100);
+        }
+        else if (e->rng > 72) { e->goal = e->rng - 24; enemy_fire(g, e, enemy_dmg(g, e, 0)); e->lk++; }   /* 近づきながら、遠くからも撃つ */
         else if (e->heavy && g->turn % 2 == 0) { e->chg = 1; sfx(g, SFX_ALERT); vox(g, VOX_CHARGING, 1); say(g, "WARBIRD CHARGING! RAISE SHIELDS", 100); }
-        else enemy_fire(g, e, enemy_dmg(g, e, 0));
+        else { enemy_fire(g, e, enemy_dmg(g, e, 0)); e->lk++; }
     }
     g->evading = 0;
     if (game_tune.shield_regen > 0 && g->shield > 0 && g->shield < 100) g->shield = g->shield + game_tune.shield_regen > 100 ? 100 : g->shield + game_tune.shield_regen;
@@ -998,19 +1013,21 @@ static int ai_map_target(const Game *g) {
 static void ai_pick_command(Game *g) {
     char b[16];
     if (game_enemies_left(g) == 0) { snprintf(g->ai_cmd, sizeof g->ai_cmd, "RET"); g->ai_len = 3; g->ai_pos = 0; return; }
-    int chg = 0, heavy = -1, tgt = -1;
+    int chg = 0, lock = 0, heavy = -1, tgt = -1;
     float br = 1e9f;
     for (int i = 0; i < MAX_EN; i++) {
         const Enemy *e = &g->en[i];
         if (!e->alive) continue;
-        if (e->chg) chg = 1;
+        if (e->chg == 1) chg = 1;
+        if (e->chg == 2) lock = 1;
         if (e->heavy) heavy = i;
         if (e->rng < br) { br = e->rng; tgt = i; }
     }
     int near_n = 0;
     for (int i = 0; i < MAX_EN; i++) if (g->en[i].alive && g->en[i].rng <= 72) near_n++;
     (void)near_n;
-    if (!chg && g->hull < 45 && g->energy >= 80) snprintf(b, sizeof b, "DC");           /* 退避すると 3 日失う。その前に直す */
+    if (lock && !chg && g->energy >= 5) snprintf(b, sizeof b, "EVA");   /* 狙われたら、回避で外させる */
+    else if (!chg && g->hull < 45 && g->energy >= 80) snprintf(b, sizeof b, "DC");           /* 退避すると 3 日失う。その前に直す */
     else if (chg && g->shield < 70 && g->energy >= 40) snprintf(b, sizeof b, "SHD 40");   /* シールドは、ボスの溜めのときだけ */
     else if (heavy >= 0 && g->torps > 0 && g->en[heavy].rng < 70) snprintf(b, sizeof b, "TOR %d", heavy + 1);
     else {
@@ -1516,9 +1533,9 @@ static void hud(const Game *g, Frame *f) {
         int h = (int)clampf((e->heavy ? 16.0f : 8.0f) * FOCAL / c.z, 6, 44);
         int x = (int)sx, y = (int)sy;
         char t[2] = {(char)('1' + i), 0};
-        uint16_t nc = e->chg ? RGB(255, 80, 70) : RGB(255, 255, 255);
+        uint16_t nc = e->chg == 2 ? RGB(255, 190, 60) : e->chg ? RGB(255, 80, 70) : RGB(255, 255, 255);
         gfx_text(f, t, x - 2, y - h - 10, 1, nc);
-        if (e->chg && (g->tick / 4) % 2) gfx_frame_rect(f, x - h - 2, y - h - 2, h * 2 + 5, h * 2 + 5, RGB(255, 70, 60));
+        if (e->chg && (g->tick / 4) % 2) gfx_frame_rect(f, x - h - 2, y - h - 2, h * 2 + 5, h * 2 + 5, e->chg == 2 ? RGB(255, 190, 60) : RGB(255, 70, 60));
         if (i == g->sel) {
             uint16_t rc = RGB(255, 225, 90);
             gfx_rect(f, x - h, y - h, 4, 1, rc); gfx_rect(f, x - h, y - h, 1, 4, rc);
@@ -1553,10 +1570,16 @@ static void hud(const Game *g, Frame *f) {
     for (int i = 0; i < MAX_EN; i++) {
         const Enemy *e = &g->en[i];
         if (!e->alive) continue;
-        snprintf(buf, sizeof buf, "%d %s %3dHP R%d%s", i + 1, e->heavy ? "WAR" : "RDR", e->hp, (int)e->rng, e->chg ? " !" : "");
+        snprintf(buf, sizeof buf, "%d %s %3dHP R%d%s", i + 1, e->heavy ? "WAR" : e->var == 1 ? "STK" : "RDR", e->hp, (int)e->rng, e->chg == 2 ? " *" : e->chg ? " !" : "");
         if (i == g->sel) gfx_text(f, ">", 214, 4 + row * 9, 1, RGB(255, 225, 90));
-        gfx_text(f, buf, 222, 4 + row * 9, 1, e->chg ? RGB(255, 110, 100) : RGB(235, 190, 180));
+        gfx_text(f, buf, 222, 4 + row * 9, 1, e->chg == 2 ? RGB(255, 200, 90) : e->chg ? RGB(255, 110, 100) : RGB(235, 190, 180));
         row++;
+    }
+    {   /* 予告が出ている間は、対応を消えない表示で示す */
+        int charge = 0, lock = 0;
+        for (int i = 0; i < MAX_EN; i++) { if (g->en[i].alive && g->en[i].chg == 1) charge = 1; if (g->en[i].alive && g->en[i].chg == 2) lock = 1; }
+        if ((charge || lock) && !g->bphase && (g->tick / 10) % 2 == 0)
+            gfx_text_center(f, charge ? "WARBIRD CHARGING: RAISE SHIELDS WITH SHD" : "LOCKED ON: EVADE WITH EVA", CX, 103, 1, charge ? RGB(255, 110, 100) : RGB(255, 200, 90));
     }
     if (g->msg_t > 0) gfx_text_center(f, g->msg, CX, 113, 1, RGB(255, 245, 160));
     /* コマンド行 */

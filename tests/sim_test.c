@@ -318,6 +318,32 @@ static int test_long_scan(void) {
     return a && b && c;
 }
 
+static int test_striker(void) {
+    static Game g;
+    game_init(&g, 51);
+    game_new(&g);
+    int ei = -1;
+    for (int i = 0; i < GN * GN; i++) if (g.gal_n[i] > 0 && !g.gal_heavy[i] && i != g.gy * GN + g.gx) { ei = i; break; }
+    if (ei < 0) return 0;
+    for (int i = 0; i < GN * GN; i++) if (i != ei) g.gal_n[i] = 0;
+    g.gal_n[ei] = 1; g.gal_known[ei] = 1; g.energy = 300;
+    g.cx = ei % GN; g.cy = ei / GN;
+    feed(&g, "", IN_OK, 120);
+    if (g.state != ST_PLAY) { printf("striker: could not start a battle (state %d)\n", g.state); return 0; }
+    Enemy *e = &g.en[0];
+    e->var = 1; e->lk = 1; e->rng = e->goal = 50; e->hp = e->maxhp = 400;
+    feed(&g, "PHA 5 1", IN_OK, 100);                 /* 敵の番: 狙いを定める(撃たない) */
+    int a = e->chg == 2 && g.shield == 100;
+    feed(&g, "EVA", IN_OK, 140);                     /* 回避: 狙い撃ちは外れる */
+    int b = e->chg == 0 && g.shield == 100 && g.hull == 100;
+    e->lk = 1;
+    feed(&g, "PHA 5 1", IN_OK, 100);
+    feed(&g, "PHA 5 1", IN_OK, 140);                 /* 回避しなければ、必ず当たる */
+    int c = g.shield < 100 && game_tune.lock_x10 > 0;
+    printf("striker lock-on: %s\n", a && b && c ? "ok" : "NG");
+    return a && b && c;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -367,5 +393,6 @@ int main(void) {
     int lvl_ok = test_level_brief_record();
     int refit_ok = test_refit();
     int scan_ok = test_long_scan();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok) ? 0 : 1;
+    int striker_ok = test_striker();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok) ? 0 : 1;
 }

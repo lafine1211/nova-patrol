@@ -27,6 +27,7 @@ typedef struct {
     int warp_energy, wreck_days, wreck_hull;
     int shield_absorb_x10, shield_regen, shield_free;
     int lscan_base, lscan_per;                  /* 長距離スキャンのエネルギー(基本 + 距離ごと) */
+    int lock_x10, lock_after;                   /* ストライカーの狙い撃ちの威力(通常弾の何倍か、10 倍)、その前に撃つ通常弾の数 */
     int upg_stock, upg_days;                    /* 強化 1 つの費用(基地の在庫、日数) */        /* シールド 1 点が受ける威力(10 倍。10 で等倍)、敵の番ごとの自然回復 */                            /* ワープ 1 マスのエネルギー */
 } Tune;
 extern Tune game_tune;
@@ -43,7 +44,7 @@ enum { SFX_NONE, SFX_MOVE, SFX_SELECT, SFX_ERROR, SFX_PHASER, SFX_TORPEDO, SFX_H
        SFX_SHIELD_HIT, SFX_HULL_HIT, SFX_SHIELD_UP, SFX_EVADE, SFX_WARP, SFX_ALERT, SFX_CLEAR, SFX_WIN, SFX_LOSE, SFX_MEDAL, SFX_SCAN,
        /* 男性の英語音声(assets/voice) */
        VOX_RED_ALERT, VOX_TORPEDO, VOX_DESTROYED, VOX_SHIELDS_UP, VOX_EVADE, VOX_CHARGING, VOX_HULL_CRIT, VOX_LOW_ENERGY,
-       VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY, VOX_WARBIRD,
+       VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY, VOX_WARBIRD, VOX_LOCK_ON,
        SFX_COUNT };
 
 enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF, ST_REFIT };
@@ -57,7 +58,7 @@ enum { LV_EASY, LV_NORMAL, LV_HARD, LV_COUNT };
 enum { MD_SWIFT = 1, MD_UNBROKEN = 2, MD_GUARD = 4, MD_IRON = 8, MD_FRUGAL = 16 };
 
 typedef struct { float x, y, z; } V3;
-typedef struct { V3 p; float yaw, pitch, ay, ap, rng, goal; int hp, maxhp, heavy, cd, alive, flash, dir, dirt, chg, var; } Enemy;
+typedef struct { V3 p; float yaw, pitch, ay, ap, rng, goal; int hp, maxhp, heavy, cd, alive, flash, dir, dirt, chg, var, lk; } Enemy;   /* chg: 1=ボスの溜め 2=ストライカーの狙い。lk: 前の狙いからの経過ターン */
 typedef struct { V3 p, v; int life, dmg; } Bolt;
 typedef struct { V3 p, v; int life; unsigned short col; } Part;
 

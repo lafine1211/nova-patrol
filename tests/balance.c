@@ -121,21 +121,25 @@ static int event_yes(const Game *g, const Policy *p) {
 /* ---- 戦闘のコマンド ---- */
 static float eff_of(float r) { float e = 1.4f - r / 100.0f; return e < 0.4f ? 0.4f : e > 1.0f ? 1.0f : e; }
 
+static int g_lock = 0;   /* lock=1: 狙われたら回避 */
+
 static void battle_cmd(Game *g, Input *in, const Policy *p) {
     if (g->bphase) return;
     if (game_enemies_left(g) == 0) { type(in, "RET"); return; }
-    int chg = 0, heavy = -1, tgt = -1, near_n = 0;
+    int chg = 0, lock = 0, heavy = -1, tgt = -1, near_n = 0;
     float br = 1e9f;
     for (int i = 0; i < MAX_EN; i++) {
         const Enemy *e = &g->en[i];
         if (!e->alive) continue;
-        if (e->chg) chg = 1;
+        if (e->chg == 1) chg = 1;
+        if (e->chg == 2) lock = 1;
         if (e->heavy) heavy = i;
         if (e->rng <= 72) near_n++;
         if (e->rng < br) { br = e->rng; tgt = i; }
     }
     char b[24];
     if (p->retreat_hull && g->hull < p->retreat_hull) { type(in, "RET"); return; }
+    if (g_lock && lock && !chg && g->energy >= 5) { type(in, "EVA"); return; }
     if (p->dc_hull && !chg && g->hull < p->dc_hull && g->energy >= game_tune.dc_cost + 20) { type(in, "DC"); return; }
     if (p->shield_charge && chg && g->shield < 70 && g->energy >= 40) { type(in, "SHD 40"); return; }
     if (p->shield_pre && g->shield < 60 && near_n >= 2 && g->energy > 100) { type(in, "SHD 40"); return; }
@@ -155,7 +159,7 @@ static void battle_cmd(Game *g, Input *in, const Policy *p) {
 
 typedef struct {
     int win, lose_time, ticks;
-    double score, rank[4], medal[5];
+    double score, rank[4], medal[5], locks;
     double days_left, min_hull, ships_lost, retreats, events, sieges_started, bases_lost, kills, resupplies;
 } Stats;
 
@@ -170,6 +174,7 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
     game_update(&g, &go);   /* ブリーフィングを閉じる */
     int bases0 = 0;
     for (int i = 0; i < GN * GN; i++) bases0 += g.gal_base[i];
+    int locks = 0, prev_lk = 0;
     int min_hull = 100, lost = 0, ev = 0, sieges = 0, prev_state = g.state, prev_siege = 0, resup = 0, prev_stock = 0;
     for (int i = 0; i < GN * GN; i++) prev_stock += g.gal_stock[i];
     int ticks = 0;
@@ -198,6 +203,9 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
         while (game_take_sfx(&g)) {}
         if (g.state == ST_PLAY && g.hull < min_hull) min_hull = g.hull;
         if (g.state == ST_EVENT && prev_state != ST_EVENT) ev++;
+        { int lk_now = 0; for (int k = 0; k < MAX_EN; k++) if (g.state == ST_PLAY && g.en[k].alive && g.en[k].chg == 2) lk_now++;
+          if (lk_now > prev_lk) locks += lk_now - prev_lk;
+          prev_lk = lk_now; }
         if (g.state == ST_MAP && prev_state == ST_PLAY && strstr(g.msg, "SHIP DAMAGED")) lost++;
         int sg = 0, stock = 0;
         for (int i = 0; i < GN * GN; i++) { sg += g.gal_siege[i] ? 1 : 0; stock += g.gal_stock[i]; }
@@ -214,6 +222,7 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
     }
     else st->lose_time++;
     st->min_hull += min_hull; st->ships_lost += lost; st->events += ev; st->sieges_started += sieges;
+    st->locks += locks;
     st->bases_lost += bases0 - bases1; st->kills += g.kills; st->resupplies += resup;
 }
 
@@ -222,11 +231,12 @@ static void set_tune(const char *kv) {
     if (!strncmp(kv, "lvl=", 4)) { g_lvl = atoi(kv + 4); return; }
     if (!strncmp(kv, "refit=", 6)) { g_refit = atoi(kv + 6); return; }
     if (!strncmp(kv, "scan=", 5)) { g_scan = atoi(kv + 5); return; }
+    if (!strncmp(kv, "lock=", 5)) { g_lock = atoi(kv + 5); return; }
     if (sscanf(kv, "%39[^=]=%d", k, &v) != 2) { fprintf(stderr, "bad arg: %s\n", kv); exit(2); }
 #define T(name) if (!strcmp(k, #name)) { game_tune.name = v; return; }
     T(days) T(raider_dmg) T(heavy_dmg) T(charge_dmg) T(hit_near) T(hit_far) T(hit_near_evade) T(hit_far_evade)
     T(phaser_x10) T(shield_cost_x10) T(dc_cost) T(dc_heal) T(stock_base) T(stock_start) T(stock_max)
-    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free) T(upg_stock) T(upg_days)
+    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free) T(lock_x10) T(lock_after) T(upg_stock) T(upg_days)
 #undef T
     fprintf(stderr, "unknown tune: %s\n", k);
     exit(2);
@@ -247,8 +257,8 @@ int main(int argc, char **argv) {
         printf("%-9s %4.0f%% %9.1f %8.0f %9.2f %8.1f %7.2f %6.2f %7.2f %6.1f\n", POLICIES[pi].name, 100.0 * st.win / n,
                st.win ? st.days_left / st.win : 0.0, st.min_hull / n, st.ships_lost / n, st.resupplies / n, st.events / n,
                st.sieges_started / n, st.bases_lost / n, st.kills / n);
-        if (st.win) printf("          avg score %.0f   rank S/A/B/C %.0f/%.0f/%.0f/%.0f%%   medals swift/unbroken/guard/iron/frugal %.0f/%.0f/%.0f/%.0f/%.0f%%\n",
-                           st.score / st.win, 100 * st.rank[3] / st.win, 100 * st.rank[2] / st.win, 100 * st.rank[1] / st.win, 100 * st.rank[0] / st.win,
+        if (st.win) printf("          locks/game %.2f   avg score %.0f   rank S/A/B/C %.0f/%.0f/%.0f/%.0f%%   medals swift/unbroken/guard/iron/frugal %.0f/%.0f/%.0f/%.0f/%.0f%%\n",
+                           st.locks / n, st.score / st.win, 100 * st.rank[3] / st.win, 100 * st.rank[2] / st.win, 100 * st.rank[1] / st.win, 100 * st.rank[0] / st.win,
                            100 * st.medal[0] / st.win, 100 * st.medal[1] / st.win, 100 * st.medal[2] / st.win, 100 * st.medal[3] / st.win, 100 * st.medal[4] / st.win);
     }
     return 0;
