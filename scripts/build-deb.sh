@@ -55,7 +55,7 @@ Section: games
 Priority: optional
 Architecture: arm64
 Depends: libc6, pipewire-bin | alsa-utils, fonts-noto-cjk
-Maintainer: Tetsuharu Fujiki <noreply@example.invalid>
+Maintainer: lafine1211 <lafine1211@users.noreply.github.com>
 Description: Nova Patrol, a turn-based command-style 3D space game
  Plan a route across a galaxy and fight raiders by typing commands.
  Draws straight to the framebuffer; no network access.
