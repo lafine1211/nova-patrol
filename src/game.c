@@ -1965,6 +1965,66 @@ static void shield_tint(const Game *g, Frame *f) {
     }
 }
 
+/* 星雲の背景: 紫・桃・青のもやが、ゆっくり横に流れる。模様は最初の 1 回だけ作る(画像ファイルは使わない) */
+#define NEB_W 160
+#define NEB_H 70
+static unsigned char neb_a[NEB_H][NEB_W], neb_c[NEB_H][NEB_W];
+static int neb_ready;
+static unsigned hsh(unsigned a);
+
+/* 横にくり返せる値ノイズ(period 個の格子で 1 周) */
+static float vnoise(float x, float y, int period, unsigned seed) {
+    int ix = (int)floorf(x), iy = (int)floorf(y);
+    float fx = x - (float)ix, fy = y - (float)iy;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    unsigned h00 = hsh(seed + (unsigned)(((ix % period) + period) % period) * 374761393u + (unsigned)iy * 668265263u) & 255u;
+    unsigned h10 = hsh(seed + (unsigned)((((ix + 1) % period) + period) % period) * 374761393u + (unsigned)iy * 668265263u) & 255u;
+    unsigned h01 = hsh(seed + (unsigned)(((ix % period) + period) % period) * 374761393u + (unsigned)(iy + 1) * 668265263u) & 255u;
+    unsigned h11 = hsh(seed + (unsigned)((((ix + 1) % period) + period) % period) * 374761393u + (unsigned)(iy + 1) * 668265263u) & 255u;
+    float a = (float)h00 + ((float)h10 - (float)h00) * fx, b = (float)h01 + ((float)h11 - (float)h01) * fx;
+    return a + (b - a) * fy;
+}
+static float fbm(int x, int y, unsigned seed) {
+    float sum = 0, amp = 0.5f, norm = 0;
+    int period = 4;
+    float cell = (float)NEB_W / (float)period;
+    for (int o = 0; o < 4; o++) {
+        sum += amp * vnoise((float)x / cell, (float)y / cell, period, seed + (unsigned)o * 131u);
+        norm += amp; amp *= 0.5f; period *= 2; cell *= 0.5f;
+    }
+    return sum / norm;
+}
+static void nebula_init(void) {
+    for (int y = 0; y < NEB_H; y++)
+        for (int x = 0; x < NEB_W; x++) {
+            float n = fbm(x, y * 2, 11u);                     /* 濃さ */
+            float c = fbm(x, y * 2, 777u);                    /* 色(紫 → 桃 → 青) */
+            int a = (int)((n - 92.0f) * 1.9f);
+            neb_a[y][x] = (unsigned char)(a < 0 ? 0 : a > 110 ? 110 : a);
+            neb_c[y][x] = (unsigned char)(c < 0 ? 0 : c > 255 ? 255 : c);
+        }
+    neb_ready = 1;
+}
+static void nebula_fx(const Game *g, Frame *f) {
+    if (!neb_ready) nebula_init();
+    int off = g->tick / 7;                                    /* ゆっくり横に流れる */
+    for (int y = 0; y < VIEW_H; y++) {
+        const unsigned char *ra = neb_a[(y >> 1) % NEB_H], *rc = neb_c[(y >> 1) % NEB_H];
+        for (int x = 0; x < SCR_W; x++) {
+            int sx = ((x >> 1) + off) % NEB_W;
+            int a = ra[sx] + 10;                              /* 全体にも、ごく薄いもや */
+            int c = rc[sx];
+            /* 色: 紫(150,60,210) と 桃(235,90,170)、濃いところは青(70,100,240)に寄る */
+            int r = 150 + (85 * c >> 8), gg = 60 + (30 * c >> 8), b = 210 - (40 * c >> 8);
+            if (ra[sx] > 70) { r = (r * 2 + 70) / 3; gg = (gg * 2 + 100) / 3; b = (b * 2 + 240) / 3; }
+            uint16_t p = f->px[y][x];
+            int pr = (p >> 11) & 31, pg = (p >> 5) & 63, pb = p & 31;
+            pr += (((r >> 3) - pr) * a) >> 8; pg += (((gg >> 2) - pg) * a) >> 8; pb += (((b >> 3) - pb) * a) >> 8;
+            f->px[y][x] = (uint16_t)((pr << 11) | (pg << 5) | pb);
+        }
+    }
+}
+
 /* イオン嵐のノイズ: 細かい火花、流れる筋、ときどき走る稲妻。時間だけで決まる(状態を変えない) */
 static unsigned hsh(unsigned a) { a ^= a >> 16; a *= 0x7feb352du; a ^= a >> 15; a *= 0x846ca68bu; a ^= a >> 16; return a; }
 static void storm_noise(const Game *g, Frame *f) {
@@ -2084,6 +2144,7 @@ void game_render(const Game *g, Frame *f) {
     else {
         float streak = under == ST_WARP ? (float)(45 - (g->warp_t > 45 ? 45 : g->warp_t)) / 8.0f + 1.0f : 0;
         draw_world(g, f, streak);
+        if (under == ST_PLAY && cur_feat(g) == FT_NEBULA) nebula_fx(g, f);   /* 星雲のもや */
         if (under == ST_PLAY) shield_tint(g, f);   /* シールド展開中の背景の色 */
         if (under == ST_PLAY && cur_feat(g) == FT_STORM) storm_noise(g, f);   /* 画面の文字より下に重ねる */
         if (under != ST_WARP) hud(g, f);
