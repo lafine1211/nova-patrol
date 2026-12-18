@@ -95,7 +95,7 @@ typedef struct {
     V3 star[N_STARS];
     V3 base_pos; int has_base;
     V3 planet_dir; float planet_r;
-    char msg[40]; int msg_t;
+    char msg[160]; int msg_t;   /* 日本語は 1 文字 3 バイト */
     float base_spin;
     int diff, pcol;
     /* 戦闘のコマンド入力 */
@@ -109,6 +109,7 @@ typedef struct {
     /* 難易度と記録(タイトルに戻っても残る) */
     int today, daily, rec_starts, rec_daily_ymd, rec_daily_best;   /* 今日の日付(年月日の 8 桁)、毎日の銀河の遊びか、通算の開始数、毎日の銀河のベスト */
     int gal_id, next_gal;   /* 銀河の番号(同じ番号は同じ配置)、次に使う番号(0 なら新しい銀河) */
+    int lang;           /* 表示言語(LANG_EN / LANG_JA)。タイトルに戻っても残り、記録に保存する */
     int lvl, lvl_set, rec_best[LV_COUNT], rec_rank[LV_COUNT], rec_clear[LV_COUNT], rec_dirty;
     /* 1 回の遊びの成績 */
     RecStats rs;
@@ -121,7 +122,7 @@ typedef struct {
     unsigned char gal_feat[GN * GN], gal_fvis[GN * GN];   /* 宙域の特徴(星雲・小惑星帯・イオン嵐)、地図で見えているか */
     int upg, ref_sel;   /* 強化の済み、強化画面のカーソル */
     int medal_live, toast_t, toast_bad;   /* 勲章がいま狙える状態か、途中の知らせ */
-    char toast[40];
+    char toast[160];
     unsigned char gal_stock[GN * GN], gal_siege[GN * GN], gal_event[GN * GN];
     unsigned char sfx[8];
     /* 銀河(戦略) */
@@ -154,7 +155,7 @@ int game_rank_of(int raw, int lvl);                /* 倍率をかける前の�
 void game_record_get(const Game *g, int *v);    /* 記録 -> 保存用の数列(RECORD_N 個) */
 void game_record_set(Game *g, const int *v);
 #define RECORD_N_OLD (LV_COUNT * 3 + 3)   /* 古い保存の個数。足りない分は 0 として読む */
-#define RECORD_N (RECORD_N_OLD + LV_COUNT * 3 + 5 + 5 + 2)
+#define RECORD_N (RECORD_N_OLD + LV_COUNT * 3 + 5 + 5 + 2 + 1)
 /* 途中保存。ゲームの状態をそのまま取り出す(ファイルの読み書きは端末側) */
 size_t game_snapshot_size(void);
 void game_snapshot(const Game *g, void *out);

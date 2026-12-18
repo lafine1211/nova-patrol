@@ -1,4 +1,5 @@
 #include "game.h"
+#include "lang.h"
 #include <math.h>
 #include <stdio.h>
 #include <ctype.h>
@@ -43,7 +44,7 @@ int game_bonus_pts(void) { return game_tune.bonus_pts; }
 int game_start_days(const Game *g) { return game_tune.days + LV_DAYS[g->lvl]; }
 const char *game_level_name(int lvl) {
     static const char *const N[LV_COUNT] = {"EASY", "NORMAL", "HARD"};
-    return lvl >= 0 && lvl < LV_COUNT ? N[lvl] : "";
+    return lvl >= 0 && lvl < LV_COUNT ? T(N[lvl]) : "";
 }
 const char *game_rank_name(int rank) {
     static const char *const N[4] = {"C", "B", "A", "S"};
@@ -88,7 +89,7 @@ int game_restore(Game *g, const void *in, size_t n) {
     const Snap *s = in;
     Game keep = *g;
     *g = s->g;
-    g->mute = keep.mute; g->today = keep.today;
+    g->mute = keep.mute; g->lang = keep.lang; g->today = keep.today;
     g->lvl = keep.lvl; g->lvl_set = keep.lvl_set;
     memcpy(g->rec_best, keep.rec_best, sizeof g->rec_best);
     memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
@@ -138,6 +139,7 @@ void game_record_get(const Game *g, int *v) {
     for (int i = 0; i < 5; i++) v[k++] = g->rs.medal[i];
     v[k++] = g->rs.kills; v[k++] = g->rs.warbirds; v[k++] = g->rs.saved; v[k++] = g->rs.streak; v[k++] = g->rs.sbest;
     v[k++] = g->rs.bonus_done; v[k++] = g->rs.bonus_total;
+    v[k++] = g->lang + 1;   /* 0 は、まだ選んでいない */
 }
 static int nn_(int x) { return x < 0 ? 0 : x; }   /* 負の値は 0 にする。引数は 1 回だけ評価される */
 void game_record_set(Game *g, const int *v) {
@@ -154,6 +156,7 @@ void game_record_set(Game *g, const int *v) {
     for (int i = 0; i < 5; i++) g->rs.medal[i] = nn_(v[k++]);
     g->rs.kills = nn_(v[k]); g->rs.warbirds = nn_(v[k + 1]); g->rs.saved = nn_(v[k + 2]); g->rs.streak = nn_(v[k + 3]); g->rs.sbest = nn_(v[k + 4]);
     g->rs.bonus_done = nn_(v[k + 5]); g->rs.bonus_total = nn_(v[k + 6]);
+    if (v[k + 7] > 0) g->lang = v[k + 7] - 1 < LANG_COUNT ? v[k + 7] - 1 : LANG_EN;
 }
 void game_set_today(Game *g, int ymd) { g->today = ymd; }
 /* 毎日の銀河の番号。同じ日は、誰が遊んでも同じ */
@@ -172,14 +175,14 @@ static void medal_update(Game *g) {
     int now = medal_mask(g), gained = now & ~g->medal_live, lost = g->medal_live & ~now;
     g->medal_live = now;
     if (g->tut) return;
-    char m[40];
+    char m[160];
     if (lost & (MD_UNBROKEN | MD_IRON | MD_GUARD)) {
         int i = (lost & MD_UNBROKEN) ? 1 : (lost & MD_IRON) ? 3 : 2;
-        snprintf(m, sizeof m, "MEDAL LOST: %s", MEDAL_NAME[i]);
+        snprintf(m, sizeof m, T("MEDAL LOST: %s"), T(MEDAL_NAME[i]));
         snprintf(g->toast, sizeof g->toast, "%s", m); g->toast_t = 110; g->toast_bad = 1;
         sfx(g, SFX_ERROR);
     } else if (gained & MD_GUARD) {
-        snprintf(g->toast, sizeof g->toast, "MEDAL ON TRACK: %s", MEDAL_NAME[2]); g->toast_t = 130; g->toast_bad = 0;
+        snprintf(g->toast, sizeof g->toast, T("MEDAL ON TRACK: %s"), T(MEDAL_NAME[2])); g->toast_t = 130; g->toast_bad = 0;
         sfx(g, SFX_MEDAL);
     }
 }
@@ -326,7 +329,7 @@ static int cost_days(int d) { return 1 + d / 3; }
 
 const char *game_feature_name(int feat) {
     static const char *const N[4] = {"", "NEBULA", "ASTEROIDS", "ION STORM"};
-    return feat >= 0 && feat < 4 ? N[feat] : "";
+    return feat >= 0 && feat < 4 ? T(N[feat]) : "";
 }
 /* いま戦っている宙域の特徴 */
 static int cur_feat(const Game *g) { return g->cur >= 0 && g->cur < GN * GN ? g->gal_feat[g->cur] : FT_NONE; }
@@ -372,7 +375,7 @@ static void spawn_raider(Game *g) {
         e->var = (g->cur + g->turn) % 3;
         enemy_pos(e, (float)g->tick);
         sfx(g, SFX_ALERT);
-        say(g, "WARBIRD CALLS REINFORCEMENTS!", 100);
+        say(g, T("WARBIRD CALLS REINFORCEMENTS!"), 100);
         return;
     }
 }
@@ -381,7 +384,7 @@ static void spawn_raider(Game *g) {
    敵の艦隊は、侵略者ではなく、帰る場所を探していた。制圧のたびに、傍受した記録が少しずつ明かす。 */
 enum { SY_NONE, SY_LOG1, SY_LOG2, SY_LOG3, SY_LOG4, SY_LOG5, SY_LOG6, SY_BASE1, SY_BASE2, SY_BOSS, SY_COUNT };
 const char *game_story_text(int id) {
-    static const char *const T[SY_COUNT] = {
+    static const char *const TXT[SY_COUNT] = {
         "",
         "INTERCEPTED: RAIDER LOG 114|ONE PATROL SHIP IS HUNTING US.|THE FLAGSHIP SAYS: KEEP MOVING.",
         "INTERCEPTED: RAIDER LOG 131|WE LOST A SQUADRON TO THAT PATROL.|THE WARBIRD ORDERS THE FLEET TO SPLIT.",
@@ -393,7 +396,7 @@ const char *game_story_text(int id) {
         "STARBASE: THE RAIDERS WENT QUIET.|THEY HAD NO SUPPLIES EITHER.|THEY WERE NEVER BUILT FOR WAR.",
         "FLAGSHIP: THE LAST CALL OF THE WARBIRD|WE ONLY WANTED A NEW HOME.|NOBODY ANSWERED OUR HAILS.",
     };
-    return id > 0 && id < SY_COUNT ? T[id] : "";
+    return id > 0 && id < SY_COUNT ? T(TXT[id]) : "";
 }
 static const char *epilogue(const Game *g) {
     static const char *const E[4] = {
@@ -402,7 +405,7 @@ static const char *epilogue(const Game *g) {
         "THE PATROL IS HONORED ACROSS THE GALAXY.",
         "A LEGEND. EVEN THE RAIDERS WOULD SALUTE.",
     };
-    return E[g->rank < 0 ? 0 : g->rank > 3 ? 3 : g->rank];
+    return T(E[g->rank < 0 ? 0 : g->rank > 3 ? 3 : g->rank]);
 }
 
 /* ---------- 戦闘の挑戦(ボーナス) ---------- */
@@ -441,17 +444,17 @@ static void challenge_finish(Game *g) {
     if (g->ch_state != CS_ACTIVE) return;
     g->ch_state = CS_DONE;
     g->bonus_done++;
-    char m[40];
-    snprintf(m, sizeof m, "BONUS CLEARED +%d", game_tune.bonus_pts);
+    char m[160];
+    snprintf(m, sizeof m, T("BONUS CLEARED +%d"), game_tune.bonus_pts);
     snprintf(g->toast, sizeof g->toast, "%s", m); g->toast_t = 110; g->toast_bad = 0;
     sfx(g, SFX_MEDAL);
 }
 static void challenge_text(const Game *g, char *out, size_t n) {
     switch (g->ch_kind) {
-    case CH_QUICK: snprintf(out, n, "BONUS: %d TURN%s", g->ch_val, g->ch_val == 1 ? "" : "S"); break;
-    case CH_UNHURT: snprintf(out, n, "BONUS: NO DAMAGE"); break;
-    case CH_TORPONLY: snprintf(out, n, "BONUS: TORPS ONLY"); break;
-    case CH_THRIFTY: snprintf(out, n, "BONUS: UNDER %d NRG", g->ch_val); break;
+    case CH_QUICK: snprintf(out, n, g->ch_val == 1 ? T("BONUS: 1 TURN") : T("BONUS: %d TURNS"), g->ch_val); break;
+    case CH_UNHURT: snprintf(out, n, "%s", T("BONUS: NO DAMAGE")); break;
+    case CH_TORPONLY: snprintf(out, n, "%s", T("BONUS: TORPS ONLY")); break;
+    case CH_THRIFTY: snprintf(out, n, T("BONUS: UNDER %d NRG"), g->ch_val); break;
     default: out[0] = 0;
     }
 }
@@ -495,14 +498,14 @@ static void start_battle(Game *g, int idx) {
     g->clear_said = 0; g->vox_hull = 0;
     sfx(g, SFX_ALERT);
     vox(g, g->ambush ? VOX_AMBUSH : VOX_RED_ALERT, 1);
-    char m[40];
-    if (heavy) snprintf(m, sizeof m, "WARBIRD AHEAD. TYPE HELP");
-    else snprintf(m, sizeof m, "%d RAIDER%s AHEAD. TYPE HELP", n, n > 1 ? "S" : "");
+    char m[160];
+    if (heavy) snprintf(m, sizeof m, T("WARBIRD AHEAD. TYPE HELP"));
+    else snprintf(m, sizeof m, T("%d RAIDER%s AHEAD. TYPE HELP"), n, (n > 1 && lang_get() != LANG_JA) ? "S" : "");
     say(g, m, 150);
     if (g->ambush) {   /* 調べていない宙域への突入や罠: 敵が先に撃つ */
         g->ambush = 0;
         enemy_phase(g);
-        say(g, "AMBUSH! ENEMIES FIRE FIRST", 130);
+        say(g, T("AMBUSH! ENEMIES FIRE FIRST"), 130);
     }
     challenge_setup(g, idx);   /* 奇襲のあとの状態を基準にする */
 }
@@ -536,8 +539,8 @@ static void start_siege(Game *g) {
     g->gal_n[b] = (unsigned char)(g->gal_n[b] + move);
     g->gal_siege[b] = (unsigned char)game_tune.siege_days;
     g->gal_known[b] = 1;
-    char m[40];
-    snprintf(m, sizeof m, "BASE %c%d UNDER ATTACK! %d DAYS", 'A' + b % GN, b / GN + 1, game_tune.siege_days);
+    char m[160];
+    snprintf(m, sizeof m, T("BASE %c%d UNDER ATTACK! %d DAYS"), 'A' + b % GN, b / GN + 1, game_tune.siege_days);
     say(g, m, 160);
     sfx(g, SFX_ALERT);
     vox(g, VOX_BASE_ATTACK, 1);
@@ -550,9 +553,9 @@ static void reinforce(Game *g) {
     if (!nc) return;
     int i = cand[rnd(g) % (unsigned)nc];
     g->gal_n[i]++;
-    char m[40];
-    if (g->gal_known[i]) snprintf(m, sizeof m, "ENEMY REINFORCEMENTS AT %c%d", 'A' + i % GN, i / GN + 1);
-    else snprintf(m, sizeof m, "ENEMY REINFORCEMENTS DETECTED");
+    char m[160];
+    if (g->gal_known[i]) snprintf(m, sizeof m, T("ENEMY REINFORCEMENTS AT %c%d"), 'A' + i % GN, i / GN + 1);
+    else snprintf(m, sizeof m, T("ENEMY REINFORCEMENTS DETECTED"));
     say(g, m, 140);
     sfx(g, SFX_ALERT);
     vox(g, VOX_REINFORCE, 0);
@@ -567,8 +570,8 @@ static void day_pass(Game *g, int n) {
         for (int i = 0; i < GN * GN; i++)
             if (g->gal_siege[i] && --g->gal_siege[i] == 0) {
                 g->gal_base[i] = 0; g->gal_stock[i] = 0; g->bases_lost++;
-                char m[40];
-                snprintf(m, sizeof m, "BASE %c%d WAS DESTROYED", 'A' + i % GN, i / GN + 1);
+                char m[160];
+                snprintf(m, sizeof m, T("BASE %c%d WAS DESTROYED"), 'A' + i % GN, i / GN + 1);
                 say(g, m, 160);
                 sfx(g, SFX_HULL_HIT);
             }
@@ -580,17 +583,17 @@ static void day_pass(Game *g, int n) {
 /* 基地での補給。在庫がなければ修理だけ */
 static void resupply(Game *g, int idx) {
     int need = g->energy < MAX_ENERGY || g->hull < 100 || g->torps < max_torps(g) || g->shield < 100;
-    char m[40];
-    if (!need) { say(g, "ALL SYSTEMS ARE FULL", 60); return; }
+    char m[160];
+    if (!need) { say(g, T("ALL SYSTEMS ARE FULL"), 60); return; }
     if (g->gal_stock[idx] > 0) {
         g->gal_stock[idx]--; g->refills++;
         g->energy = MAX_ENERGY; g->hull = 100; g->shield = 100; g->torps = max_torps(g);
-        snprintf(m, sizeof m, "RESUPPLIED. BASE STOCK LEFT %d", g->gal_stock[idx]);
+        snprintf(m, sizeof m, T("RESUPPLIED. BASE STOCK LEFT %d"), g->gal_stock[idx]);
         vox(g, VOX_DOCKING, 0);
     } else {
         g->hull = g->hull + 30 > 100 ? 100 : g->hull + 30;
         g->shield = 100;
-        snprintf(m, sizeof m, "BASE IS EMPTY. REPAIRS ONLY");
+        snprintf(m, sizeof m, T("BASE IS EMPTY. REPAIRS ONLY"));
     }
     sfx(g, SFX_SHIELD_UP);
     say(g, m, 110);
@@ -614,15 +617,15 @@ static void maybe_event(Game *g, int idx) {
 static void event_resolve(Game *g, int yes) {
     int idx = g->cur;
     g->state = ST_MAP; g->cx = g->gx; g->cy = g->gy;
-    if (!yes) { say(g, "YOU MOVE ON", 60); return; }
-    char m[40];
+    if (!yes) { say(g, T("YOU MOVE ON"), 60); return; }
+    char m[160];
     switch (g->ev_kind) {
     case 0:
         day_pass(g, 1);
         if ((int)(rnd(g) % 100) < 70) {
             g->energy = g->energy + 60 > MAX_ENERGY ? MAX_ENERGY : g->energy + 60;
             if (g->torps < max_torps(g)) g->torps++;
-            say(g, "GRATEFUL CREW. +60 ENERGY +1 TORP", 120);
+            say(g, T("GRATEFUL CREW. +60 ENERGY +1 TORP"), 120);
             sfx(g, SFX_CLEAR);
         } else {   /* 罠: 敵の待ち伏せ */
             g->gal_n[idx] = 2; g->ambush = 1;
@@ -634,11 +637,11 @@ static void event_resolve(Game *g, int yes) {
         if ((int)(rnd(g) % 100) < 65) {
             g->energy = g->energy + 40 > MAX_ENERGY ? MAX_ENERGY : g->energy + 40;
             g->torps = g->torps + 2 > max_torps(g) ? max_torps(g) : g->torps + 2;
-            say(g, "SALVAGED. +40 ENERGY +2 TORPS", 120);
+            say(g, T("SALVAGED. +40 ENERGY +2 TORPS"), 120);
             sfx(g, SFX_CLEAR);
         } else {
             g->hull = g->hull - 15 < 10 ? 10 : g->hull - 15;
-            say(g, "TRAP! THE WRECK EXPLODES. HULL -15", 120);
+            say(g, T("TRAP! THE WRECK EXPLODES. HULL -15"), 120);
             sfx(g, SFX_HULL_HIT);
         }
         break;
@@ -646,9 +649,9 @@ static void event_resolve(Game *g, int yes) {
         if (g->energy >= 60 && g->torps < max_torps(g)) {
             g->energy -= 60;
             g->torps = g->torps + 2 > max_torps(g) ? max_torps(g) : g->torps + 2;
-            say(g, "DEAL. +2 TORPEDOES, -60 ENERGY", 100);
+            say(g, T("DEAL. +2 TORPEDOES, -60 ENERGY"), 100);
             sfx(g, SFX_SELECT);
-        } else say(g, g->torps >= max_torps(g) ? "NO ROOM FOR TORPEDOES" : "NO DEAL. NEED 60 ENERGY", 90);
+        } else say(g, g->torps >= max_torps(g) ? T("NO ROOM FOR TORPEDOES") : T("NO DEAL. NEED 60 ENERGY"), 90);
         break;
     default:
         if (g->energy >= 20) {
@@ -658,10 +661,10 @@ static void event_resolve(Game *g, int yes) {
                     int x = g->gx + dx, y = g->gy + dy;
                     if (x >= 0 && y >= 0 && x < GN && y < GN) g->gal_known[y * GN + x] = 1;
                 }
-            snprintf(m, sizeof m, "INTEL RECEIVED. NEARBY SECTORS SCANNED");
+            snprintf(m, sizeof m, T("INTEL RECEIVED. NEARBY SECTORS SCANNED"));
             say(g, m, 110);
             sfx(g, SFX_SELECT);
-        } else say(g, "NO DEAL. NEED 20 ENERGY", 90);
+        } else say(g, T("NO DEAL. NEED 20 ENERGY"), 90);
         break;
     }
     check_time(g);
@@ -670,7 +673,7 @@ static void event_resolve(Game *g, int yes) {
 void game_init(Game *g, unsigned seed) {
     Game keep = *g;   /* 音の設定、難易度、記録はタイトルに戻っても残す */
     memset(g, 0, sizeof *g);
-    g->mute = keep.mute; g->lvl = keep.lvl_set ? keep.lvl : LV_EASY; g->lvl_set = 1;   /* 初めは EASY */
+    g->mute = keep.mute; g->lang = keep.lang; g->lvl = keep.lvl_set ? keep.lvl : LV_EASY; g->lvl_set = 1;   /* 初めは EASY */
     memcpy(g->rec_best, keep.rec_best, sizeof g->rec_best);
     memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
     memcpy(g->rec_clear, keep.rec_clear, sizeof g->rec_clear);
@@ -737,7 +740,7 @@ void game_new(Game *g) {
     scan_around(g);
     g->medal_live = medal_mask(g);
     g->state = ST_MAP;
-    say(g, "PICK A SECTOR. ENTER TO WARP", 150);
+    say(g, T("PICK A SECTOR. ENTER TO WARP"), 150);
 }
 
 int game_enemies_left(const Game *g) {
@@ -801,15 +804,15 @@ static void apply_hit(Game *g, int idx, int dmg, int kind) {
     if (project(to_cam(&c, e->p), &sx, &sy)) { g->beam_x = sx; g->beam_y = sy; }
     g->beam_t = 12; g->beam_kind = kind;
     burst(g, e->p, 6, RGB(255, 255, 160), RGB(255, 160, 60));
-    char m[40];
+    char m[160];
     if (e->hp <= 0) {
         e->alive = 0; g->kills++;
         sfx(g, SFX_EXPLODE);
         if (e->heavy) { g->boss_t = 100; g->boss_kills++; vox(g, VOX_WARBIRD, 1); }
         else vox(g, VOX_DESTROYED, 0);
         burst(g, e->p, e->heavy ? 60 : 30, RGB(255, 220, 90), RGB(255, 90, 40));
-        snprintf(m, sizeof m, "%s %d DESTROYED", e->heavy ? "WARBIRD" : "RAIDER", idx + 1);
-    } else { sfx(g, SFX_HIT); snprintf(m, sizeof m, "HIT %d FOR %d. HP LEFT %d", idx + 1, dmg, e->hp); }
+        snprintf(m, sizeof m, e->heavy ? T("WARBIRD %d DESTROYED") : T("RAIDER %d DESTROYED"), idx + 1);
+    } else { sfx(g, SFX_HIT); snprintf(m, sizeof m, T("HIT %d FOR %d. HP LEFT %d"), idx + 1, dmg, e->hp); }
     say(g, m, 90);
 }
 
@@ -838,16 +841,16 @@ static void ally_arrives(Game *g) {
         if (g->en[i].alive && !g->en[i].heavy && (best < 0 || g->en[i].hp < g->en[best].hp)) best = i;
     g->hull = g->hull + 15 > 100 ? 100 : g->hull + 15;
     g->shield = g->shield + 25 > 100 ? 100 : g->shield + 25;
-    char m[40];
+    char m[160];
     if (best >= 0) {
         Enemy *e = &g->en[best];
         e->alive = 0; g->kills++;
         burst(g, e->p, 30, RGB(255, 220, 90), RGB(255, 90, 40));
         sfx(g, SFX_EXPLODE);
-        snprintf(m, sizeof m, "ALLIED PATROL ARRIVES! RAIDER %d DOWN", best + 1);
+        snprintf(m, sizeof m, T("ALLIED PATROL ARRIVES! RAIDER %d DOWN"), best + 1);
     } else {
         for (int i = 0; i < MAX_EN; i++) if (g->en[i].alive) { g->en[i].hp -= 40; g->en[i].flash = 6; break; }
-        snprintf(m, sizeof m, "ALLIED PATROL ARRIVES! WARBIRD HIT");
+        snprintf(m, sizeof m, T("ALLIED PATROL ARRIVES! WARBIRD HIT"));
     }
     say(g, m, 140);
     sfx(g, SFX_CLEAR);
@@ -877,27 +880,27 @@ static void enemy_phase(Game *g) {
                 o->hp = o->hp + game_tune.medic_heal > o->maxhp ? o->maxhp : o->hp + game_tune.medic_heal;
                 burst(g, o->p, 10, RGB(120, 255, 170), RGB(255, 255, 255));
                 sfx(g, SFX_SHIELD_UP);
-                char mm[40];
-                snprintf(mm, sizeof mm, "MEDIC %d REPAIRS %d", i + 1, best + 1);
+                char mm[160];
+                snprintf(mm, sizeof mm, T("MEDIC %d REPAIRS %d"), i + 1, best + 1);
                 say(g, mm, 90);
                 continue;
             }
         }
         if (e->chg == 2) {   /* ストライカーの狙い撃ち: 回避すれば当たらない。回避しなければ必ず当たる */
             enemy_fire_ex(g, e, enemy_dmg(g, e, 0) * game_tune.lock_x10 / 10, g->evading ? 0 : 1);
-            if (g->evading) { sfx(g, SFX_EVADE); say(g, "LOCK-ON EVADED!", 70); }
+            if (g->evading) { sfx(g, SFX_EVADE); say(g, T("LOCK-ON EVADED!"), 70); }
             e->chg = 0;
         }
         else if (e->chg) { enemy_fire(g, e, enemy_dmg(g, e, 1)); e->chg = 0; }
         else if (!e->heavy && e->var == 1 && e->lk >= game_tune.lock_after) {   /* えんじ色の敵は、3 ターンに 1 回、狙いを定める */
             e->chg = 2; e->lk = 0;
             sfx(g, SFX_ALERT); vox(g, VOX_LOCK_ON, 1);
-            char lm[40];
-            snprintf(lm, sizeof lm, "STRIKER %d LOCKING ON! EVADE", (int)(e - g->en) + 1);
+            char lm[160];
+            snprintf(lm, sizeof lm, T("STRIKER %d LOCKING ON! EVADE"), (int)(e - g->en) + 1);
             say(g, lm, 100);
         }
         else if (e->rng > 72) { e->goal = e->rng - 24; enemy_fire(g, e, enemy_dmg(g, e, 0)); e->lk++; }   /* 近づきながら、遠くからも撃つ */
-        else if (e->heavy && g->turn % 2 == 0) { e->chg = 1; sfx(g, SFX_ALERT); vox(g, VOX_CHARGING, 1); say(g, "WARBIRD CHARGING! RAISE SHIELDS", 100); }
+        else if (e->heavy && g->turn % 2 == 0) { e->chg = 1; sfx(g, SFX_ALERT); vox(g, VOX_CHARGING, 1); say(g, T("WARBIRD CHARGING! RAISE SHIELDS"), 100); }
         else { enemy_fire(g, e, enemy_dmg(g, e, 0)); e->lk++; }
     }
     g->evading = 0;
@@ -906,7 +909,7 @@ static void enemy_phase(Game *g) {
 }
 
 static void exec_command(Game *g, const char *line) {
-    char b[32];
+    char b[160];
     int n = 0;
     for (; line[n] && n < 31; n++) b[n] = (char)toupper((unsigned char)line[n]);
     b[n] = 0;
@@ -917,11 +920,11 @@ static void exec_command(Game *g, const char *line) {
     int a1 = nt > 1 ? atoi(tok[1]) : 0, a2 = nt > 2 ? atoi(tok[2]) : 0;
     const char *c = tok[0];
     int left = game_enemies_left(g);
-    char m[40];
+    char m[160];
 
-    if (!strncmp(c, "HEL", 3) || !strcmp(c, "?")) { say(g, "PHA N T  TOR T  SHD N  EVA  DC  RET", 170); return; }
+    if (!strncmp(c, "HEL", 3) || !strcmp(c, "?")) { say(g, T("PHA N T  TOR T  SHD N  EVA  DC  RET"), 170); return; }
     if (!strncmp(c, "RET", 3)) {
-        if (g->tut && g->tut < 12) { say(g, "FINISH THE LESSON FIRST", 70); return; }
+        if (g->tut && g->tut < 12) { say(g, T("FINISH THE LESSON FIRST"), 70); return; }
         int prev_cmd = g->last_cmd;
         g->last_cmd = 5;
         if (!left && !g->tut && game_enemies_total(g) == 0) { g->state = ST_WIN; return; }
@@ -933,74 +936,74 @@ static void exec_command(Game *g, const char *line) {
                 if (g->en[i].rng < 45) chance -= 8;
             }
             chance = chance < 15 ? 15 : chance > 90 ? 90 : chance;
-            if ((int)(rnd(g) % 100) < chance) { save_battle(g); day_pass(g, 1); back_to_map(g, "RETREAT SUCCEEDED. ENEMIES REMAIN"); }
+            if ((int)(rnd(g) % 100) < chance) { save_battle(g); day_pass(g, 1); back_to_map(g, T("RETREAT SUCCEEDED. ENEMIES REMAIN")); }
             else {
-                char fm[40];
-                snprintf(fm, sizeof fm, "RETREAT FAILED (%d%%)! ENEMIES FIRE", chance);
+                char fm[160];
+                snprintf(fm, sizeof fm, T("RETREAT FAILED (%d%%)! ENEMIES FIRE"), chance);
                 sfx(g, SFX_ERROR); say(g, fm, 110);
                 enemy_phase(g);
             }
         }
-        else back_to_map(g, "BACK TO THE GALAXY MAP");
+        else back_to_map(g, T("BACK TO THE GALAXY MAP"));
         return;
     }
     if (!strncmp(c, "DC", 2)) {   /* ダメージコントロール: エネルギー 25 で船体を 20 直す。1 ターンかかる */
-        if (g->hull >= 100) { sfx(g, SFX_ERROR); say(g, "HULL IS ALREADY INTACT", 60); return; }
-        if (g->energy < game_tune.dc_cost) { snprintf(m, sizeof m, "NEED %d ENERGY", game_tune.dc_cost); sfx(g, SFX_ERROR); say(g, m, 70); return; }
+        if (g->hull >= 100) { sfx(g, SFX_ERROR); say(g, T("HULL IS ALREADY INTACT"), 60); return; }
+        if (g->energy < game_tune.dc_cost) { snprintf(m, sizeof m, T("NEED %d ENERGY"), game_tune.dc_cost); sfx(g, SFX_ERROR); say(g, m, 70); return; }
         g->energy -= game_tune.dc_cost; g->last_cmd = 6;
         g->hull = g->hull + game_tune.dc_heal > 100 ? 100 : g->hull + game_tune.dc_heal;
         sfx(g, SFX_SHIELD_UP);
-        snprintf(m, sizeof m, "DAMAGE CONTROL. HULL %d", g->hull);
+        snprintf(m, sizeof m, T("DAMAGE CONTROL. HULL %d"), g->hull);
         say(g, m, 90);
         if (left) enemy_phase(g);
         return;
     }
-    if (!left) { sfx(g, SFX_ERROR); say(g, "NO ENEMIES. TYPE RET", 70); return; }
+    if (!left) { sfx(g, SFX_ERROR); say(g, T("NO ENEMIES. TYPE RET"), 70); return; }
 
     if (!strncmp(c, "PHA", 3)) {
         int power = a1 > 0 ? a1 : g->pwr, t = a2 > 0 ? a2 - 1 : g->sel;
         if (power < 5) power = 5;
         if (power > 60) power = 60;
-        if (!slot_ok(g, t)) { sfx(g, SFX_ERROR); say(g, "NO SUCH TARGET", 60); return; }
-        if (g->energy < power) { snprintf(m, sizeof m, "NEED %d ENERGY", power); sfx(g, SFX_ERROR); say(g, m, 70); return; }
+        if (!slot_ok(g, t)) { sfx(g, SFX_ERROR); say(g, T("NO SUCH TARGET"), 60); return; }
+        if (g->energy < power) { snprintf(m, sizeof m, T("NEED %d ENERGY"), power); sfx(g, SFX_ERROR); say(g, m, 70); return; }
         g->energy -= power; g->sel = t; g->last_cmd = 1; g->ch_pha++;
         sfx(g, SFX_PHASER);
         apply_hit(g, t, (int)(power * (game_tune.phaser_x10 * ((g->upg & UP_PHASER) ? 1.25f : 1.0f) / 10.0f) * range_eff(g->en[t].rng) + 0.5f), 0);
         if (game_enemies_left(g)) enemy_phase(g);
     } else if (!strncmp(c, "TOR", 3)) {
         int t = a1 > 0 ? a1 - 1 : g->sel;
-        if (!slot_ok(g, t)) { sfx(g, SFX_ERROR); say(g, "NO SUCH TARGET", 60); return; }
-        if (g->torps <= 0) { sfx(g, SFX_ERROR); say(g, "NO TORPEDOES LEFT", 70); return; }
+        if (!slot_ok(g, t)) { sfx(g, SFX_ERROR); say(g, T("NO SUCH TARGET"), 60); return; }
+        if (g->torps <= 0) { sfx(g, SFX_ERROR); say(g, T("NO TORPEDOES LEFT"), 70); return; }
         g->torps--; g->sel = t; g->last_cmd = 2;
         sfx(g, SFX_TORPEDO);
         vox(g, VOX_TORPEDO, 0);
         int tp = (g->en[t].rng <= 60 ? 90 : 70) - (cur_feat(g) == FT_ASTEROID ? game_tune.ast_torp_pen : 0);
         if ((int)(rnd(g) % 100) < tp) apply_hit(g, t, 60, 1);
-        else say(g, "TORPEDO MISSED", 70);
+        else say(g, T("TORPEDO MISSED"), 70);
         if (game_enemies_left(g)) enemy_phase(g);
     } else if (!strncmp(c, "SHD", 3)) {
         int add_s = a1 > 0 ? a1 : 20;
         int scap = game_shield_cap(g);
         if (add_s > scap - g->shield) add_s = scap - g->shield;
-        if (add_s <= 0) { sfx(g, SFX_ERROR); say(g, scap < 100 ? "STORM: SHIELDS CAPPED" : "SHIELDS ALREADY FULL", 60); return; }
+        if (add_s <= 0) { sfx(g, SFX_ERROR); say(g, scap < 100 ? T("STORM: SHIELDS CAPPED") : T("SHIELDS ALREADY FULL"), 60); return; }
         int cost = (add_s * game_tune.shield_cost_x10 + 9) / 10;
-        if (g->energy < cost) { snprintf(m, sizeof m, "NEED %d ENERGY", cost); sfx(g, SFX_ERROR); say(g, m, 70); return; }
+        if (g->energy < cost) { snprintf(m, sizeof m, T("NEED %d ENERGY"), cost); sfx(g, SFX_ERROR); say(g, m, 70); return; }
         g->energy -= cost; g->shield += add_s; g->last_cmd = 3;
         sfx(g, SFX_SHIELD_UP);
         vox(g, VOX_SHIELDS_UP, 0);
-        snprintf(m, sizeof m, "SHIELDS UP TO %d", g->shield);
+        snprintf(m, sizeof m, T("SHIELDS UP TO %d"), g->shield);
         say(g, m, 70);
         if (!game_tune.shield_free) enemy_phase(g);   /* 張るだけなら、敵の番は進まない設定もある */
     } else if (!strncmp(c, "EVA", 3)) {
-        if (g->energy < 5) { sfx(g, SFX_ERROR); say(g, "NEED 5 ENERGY", 70); return; }
+        if (g->energy < 5) { sfx(g, SFX_ERROR); say(g, T("NEED 5 ENERGY"), 70); return; }
         g->energy -= 5; g->evading = 1; g->last_cmd = 4;
         sfx(g, SFX_EVADE);
         vox(g, VOX_EVADE, 0);
         for (int i = 0; i < MAX_EN; i++)
             if (g->en[i].alive) g->en[i].goal = fminf(g->en[i].rng + 22, 120);
-        say(g, "EVADING. ENEMIES MISS MORE", 70);
+        say(g, T("EVADING. ENEMIES MISS MORE"), 70);
         enemy_phase(g);
-    } else { sfx(g, SFX_ERROR); say(g, "UNKNOWN COMMAND. TYPE HELP", 80); }
+    } else { sfx(g, SFX_ERROR); say(g, T("UNKNOWN COMMAND. TYPE HELP"), 80); }
 }
 
 static void battle_tick(Game *g, const Input *in) {
@@ -1032,7 +1035,7 @@ static void battle_tick(Game *g, const Input *in) {
             burst(g, add(g->pos, v3(0, 0, 4)), 8, RGB(255, 120, 60), RGB(255, 255, 255));
             sfx(g, held ? SFX_SHIELD_HIT : SFX_HULL_HIT);
             if (g->hull <= 35 && g->hull > 0 && !g->vox_hull) { g->vox_hull = 1; vox(g, VOX_HULL_CRIT, 1); }
-            say(g, held ? "SHIELDS HIT" : "HULL HIT!", 50);
+            say(g, held ? T("SHIELDS HIT") : T("HULL HIT!"), 50);
         }
         if (bo->life > 0) bolts++;
     }
@@ -1072,7 +1075,7 @@ static void battle_tick(Game *g, const Input *in) {
         save_battle(g);
         g->wrecks++;
         g->hull = game_tune.wreck_hull; day_pass(g, game_tune.wreck_days);
-        back_to_map(g, "SHIP DAMAGED. RETREATED");
+        back_to_map(g, T("SHIP DAMAGED. RETREATED"));
         return;
     }
     if (game_enemies_left(g) == 0 && g->bphase == 0) {
@@ -1091,12 +1094,12 @@ static void battle_tick(Game *g, const Input *in) {
                 g->gal_siege[g->cur] = 0; g->saved++;
                 if (g->gal_stock[g->cur] < game_tune.stock_max) g->gal_stock[g->cur]++;
                 g->torps = g->torps + 2 > max_torps(g) ? max_torps(g) : g->torps + 2;
-                say(g, "BASE SAVED! STOCK +1, +2 TORPS", 140);
+                say(g, T("BASE SAVED! STOCK +1, +2 TORPS"), 140);
             }
             if (game_enemies_total(g)) { sfx(g, SFX_CLEAR); vox(g, VOX_SECTOR_CLEAR, 0); }
         }
         if (game_enemies_total(g) == 0) { if (!g->tut && ++g->win_t > 45) g->state = ST_WIN; }
-        else if (g->msg_t == 0) say(g, "SECTOR CLEAR. TYPE RET OR PRESS 8", 40);
+        else if (g->msg_t == 0) say(g, T("SECTOR CLEAR. TYPE RET OR PRESS 8"), 40);
     }
 }
 
@@ -1112,9 +1115,9 @@ static void jump_cursor(Game *g, int want_base) {
             int d = cheb(g->gx, g->gy, i % GN, i / GN);
             if (d < bd) { bd = d; best = i; }
         }
-    if (best < 0) { say(g, want_base ? "NO STARBASE KNOWN" : "NOTHING LEFT TO FIND", 60); return; }
+    if (best < 0) { say(g, want_base ? T("NO STARBASE KNOWN") : T("NOTHING LEFT TO FIND"), 60); return; }
     g->cx = best % GN; g->cy = best / GN;
-    if (!want_base && !g->gal_known[best]) say(g, "UNSCANNED. GO LOOK", 60);
+    if (!want_base && !g->gal_known[best]) say(g, T("UNSCANNED. GO LOOK"), 60);
 }
 
 static void map_go(Game *g) {
@@ -1124,18 +1127,18 @@ static void map_go(Game *g) {
         if (g->gal_base[idx]) {
             int need = g->energy < MAX_ENERGY || g->hull < 100 || g->torps < max_torps(g) || g->shield < 100;
             if (need) { day_pass(g, 1); resupply(g, idx); check_time(g); }
-            else say(g, "ALREADY FULL", 40);
+            else say(g, T("ALREADY FULL"), 40);
             return;
         }
-        say(g, "YOU ARE HERE", 40);
+        say(g, T("YOU ARE HERE"), 40);
         return;
     }
     int d = cheb(g->gx, g->gy, g->cx, g->cy);
     int ec = cost_energy(g, d), dc = cost_days(d);
     if (g->energy < ec) {
-        if (d > 1) { sfx(g, SFX_ERROR); say(g, "NOT ENOUGH ENERGY. MOVE 1 STEP", 90); return; }
+        if (d > 1) { sfx(g, SFX_ERROR); say(g, T("NOT ENOUGH ENERGY. MOVE 1 STEP"), 90); return; }
         ec = g->energy; dc += 1;   /* 非常用の低速航行: 隣へだけ、1 日余分にかかる */
-        say(g, "LOW POWER DRIVE. +1 DAY", 90);
+        say(g, T("LOW POWER DRIVE. +1 DAY"), 90);
     }
     g->energy -= ec;
     day_pass(g, dc);
@@ -1331,13 +1334,13 @@ static int refit_stock_here(const Game *g) { return g->gal_base[g->gy * GN + g->
 /* 強化を買う: 基地の在庫 1 と 1 日。補給も済む */
 static void refit_buy(Game *g, int i) {
     int here = g->gy * GN + g->gx;
-    if (g->upg & (1 << i)) { sfx(g, SFX_ERROR); say(g, "ALREADY INSTALLED", 70); return; }
-    if (refit_stock_here(g) < game_tune.upg_stock) { sfx(g, SFX_ERROR); say(g, "NOT ENOUGH STOCK", 70); return; }
+    if (g->upg & (1 << i)) { sfx(g, SFX_ERROR); say(g, T("ALREADY INSTALLED"), 70); return; }
+    if (refit_stock_here(g) < game_tune.upg_stock) { sfx(g, SFX_ERROR); say(g, T("NOT ENOUGH STOCK"), 70); return; }
     g->gal_stock[here] -= (unsigned char)game_tune.upg_stock;
     g->upg |= 1 << i;
     g->energy = MAX_ENERGY; g->hull = 100; g->shield = 100; g->torps = max_torps(g);
-    char m[40];
-    snprintf(m, sizeof m, "%s UPGRADED", UP_NAME[i]);
+    char m[160];
+    snprintf(m, sizeof m, T("%s UPGRADED"), T(UP_NAME[i]));
     say(g, m, 110);
     sfx(g, SFX_MEDAL);
     day_pass(g, game_tune.upg_days);
@@ -1356,6 +1359,7 @@ static void update_core(Game *g, const Input *in) {
                 if (ch == 'F') up = 1;
                 if (ch == 'X') down = 1;
                 if (ch == 'R') { g->state = ST_STATS; sfx(g, SFX_SELECT); }   /* 記録 */
+                if (ch == 'G') { g->lang = (g->lang + 1) % LANG_COUNT; lang_set(g->lang); g->rec_dirty = 1; sfx(g, SFX_MOVE); }   /* 言語 */
                 if (ch == 'Z') { g->lvl = (g->lvl + LV_COUNT - 1) % LV_COUNT; sfx(g, SFX_MOVE); }
                 if (ch == 'C') { g->lvl = (g->lvl + 1) % LV_COUNT; sfx(g, SFX_MOVE); }
             }
@@ -1382,7 +1386,7 @@ static void update_core(Game *g, const Input *in) {
         break;
     case ST_BRIEF:
         g->tick++;
-        if (in->pressed & IN_OK) { g->state = ST_MAP; sfx(g, SFX_SELECT); say(g, "PICK A SECTOR. ENTER TO WARP", 150); }
+        if (in->pressed & IN_OK) { g->state = ST_MAP; sfx(g, SFX_SELECT); say(g, T("PICK A SECTOR. ENTER TO WARP"), 150); }
         else if (in->pressed & IN_ESC) game_init(g, g->rng + (unsigned)g->tick);
         break;
     case ST_MAP:
@@ -1407,24 +1411,24 @@ static void update_core(Game *g, const Input *in) {
             if ((ch == 'C' || ch == 'D') && g->cx < GN - 1) g->cx++;
             if (ch == 'L') {   /* 長距離スキャン: カーソルの宙域と、その周りを調べる */
                 int ci = g->cy * GN + g->cx, cost = lscan_cost(g);
-                char sm[40];
-                if (g->gal_known[ci]) { sfx(g, SFX_ERROR); say(g, "ALREADY SCANNED", 60); }
-                else if (g->gal_feat[ci] == FT_NEBULA && g->gal_fvis[ci]) { sfx(g, SFX_ERROR); say(g, "NEBULA: SCANS FAIL. GO IN", 70); }
-                else if (g->energy < cost) { snprintf(sm, sizeof sm, "SCAN NEEDS %d ENERGY", cost); sfx(g, SFX_ERROR); say(g, sm, 80); }
+                char sm[160];
+                if (g->gal_known[ci]) { sfx(g, SFX_ERROR); say(g, T("ALREADY SCANNED"), 60); }
+                else if (g->gal_feat[ci] == FT_NEBULA && g->gal_fvis[ci]) { sfx(g, SFX_ERROR); say(g, T("NEBULA: SCANS FAIL. GO IN"), 70); }
+                else if (g->energy < cost) { snprintf(sm, sizeof sm, T("SCAN NEEDS %d ENERGY"), cost); sfx(g, SFX_ERROR); say(g, sm, 80); }
                 else {
                     g->energy -= cost;
                     int found = scan_at(g, g->cx, g->cy, 0);
                     sfx(g, SFX_SCAN);
-                    if (g->gal_feat[ci] == FT_NEBULA) snprintf(sm, sizeof sm, "NEBULA BLOCKS THE SCAN");
-                    else if (found > 0) snprintf(sm, sizeof sm, "SCAN: %d RAIDERS FOUND", found);
-                    else snprintf(sm, sizeof sm, "SCAN: NO ENEMIES NEAR");
+                    if (g->gal_feat[ci] == FT_NEBULA) snprintf(sm, sizeof sm, T("NEBULA BLOCKS THE SCAN"));
+                    else if (found > 0) snprintf(sm, sizeof sm, T("SCAN: %d RAIDERS FOUND"), found);
+                    else snprintf(sm, sizeof sm, T("SCAN: NO ENEMIES NEAR"));
                     say(g, sm, 100);
                 }
             }
             if (ch == 'U') {   /* 基地での艦の強化 */
-                if (!g->gal_base[g->gy * GN + g->gx]) { sfx(g, SFX_ERROR); say(g, "UPGRADES NEED A STARBASE", 80); }
-                else if (g->upg == UP_ALL) { sfx(g, SFX_ERROR); say(g, "ALL UPGRADES INSTALLED", 80); }
-                else if (refit_stock_here(g) < game_tune.upg_stock) { sfx(g, SFX_ERROR); say(g, "NOT ENOUGH STOCK", 80); }
+                if (!g->gal_base[g->gy * GN + g->gx]) { sfx(g, SFX_ERROR); say(g, T("UPGRADES NEED A STARBASE"), 80); }
+                else if (g->upg == UP_ALL) { sfx(g, SFX_ERROR); say(g, T("ALL UPGRADES INSTALLED"), 80); }
+                else if (refit_stock_here(g) < game_tune.upg_stock) { sfx(g, SFX_ERROR); say(g, T("NOT ENOUGH STOCK"), 80); }
                 else { g->state = ST_REFIT; sfx(g, SFX_SELECT); }
             }
         }
@@ -1482,7 +1486,7 @@ static void update_core(Game *g, const Input *in) {
             else {
                 g->state = ST_MAP; g->cx = g->gx; g->cy = g->gy;
                 if (g->gal_base[g->cur]) resupply(g, g->cur);
-                else { say(g, "SECTOR IS QUIET", 90); maybe_event(g, g->cur); }
+                else { say(g, T("SECTOR IS QUIET"), 90); maybe_event(g, g->cur); }
             }
         }
         break;
@@ -1503,6 +1507,7 @@ static void update_core(Game *g, const Input *in) {
 }
 
 void game_update(Game *g, const Input *in) {
+    lang_set(g->lang);
     Input local = *in;
     if (g->autop && g->demo) {
         if (in->pressed || in->ntext) { game_init(g, g->rng + (unsigned)g->tick); return; }   /* どのキーでも止まる */
@@ -1704,7 +1709,7 @@ static void buttons(const Game *g, Frame *f) {
         uint16_t bg = on ? RGB(40, 90, 70) : RGB(28, 34, 54);
         gfx_rect(f, cx[i] - 11, 142, 22, 22, bg);
         gfx_frame_rect(f, cx[i] - 11, 142, 22, 22, on ? RGB(120, 255, 190) : RGB(90, 110, 160));
-        gfx_text_center(f, lab[i], cx[i], 146, 1, RGB(240, 240, 255));
+        gfx_text_center(f, (lab == lab_play) ? lab[i] : T(lab[i]), cx[i], 146, 1, RGB(240, 240, 255));
         gfx_text_center(f, num[i], cx[i], 155, 1, RGB(255, 190, 90));
         gfx_rect(f, cx[i], 165, 1, 4, RGB(90, 110, 160));
     }
@@ -1769,7 +1774,7 @@ static void draw_world(const Game *g, Frame *f, float streak) {
 
 static void hud(const Game *g, Frame *f) {
     Cam cam = make_cam(g);
-    char buf[48];
+    char buf[160];
     /* 敵ごとの番号、狙いの枠、溜めの警告 */
     for (int i = 0; i < MAX_EN; i++) {
         const Enemy *e = &g->en[i];
@@ -1803,23 +1808,23 @@ static void hud(const Game *g, Frame *f) {
         gfx_rect(f, (int)bx - 3, (int)by - 3, 7, 7, RGB(255, 255, 255));
     }
     /* 左: 状況 */
-    snprintf(buf, sizeof buf, "SECTOR %c%d  TURN %d", 'A' + g->cur % GN, g->cur / GN + 1, g->turn);
+    snprintf(buf, sizeof buf, T("SECTOR %c%d  TURN %d"), 'A' + g->cur % GN, g->cur / GN + 1, g->turn);
     gfx_text(f, buf, 4, 4, 1, RGB(255, 255, 255));
-    bar(f, 4, 16, 50, g->energy * 100 / MAX_ENERGY, RGB(240, 200, 70), "NRG");
-    bar(f, 4, 26, 50, g->shield, RGB(70, 170, 255), "SHD");
-    bar(f, 4, 36, 50, g->hull, g->hull > 35 ? RGB(90, 220, 110) : RGB(255, 80, 70), "HLL");
-    snprintf(buf, sizeof buf, "TORP %d  PWR %d", g->torps, g->pwr);
+    bar(f, 4, 16, 50, g->energy * 100 / MAX_ENERGY, RGB(240, 200, 70), T("NRG"));
+    bar(f, 4, 26, 50, g->shield, RGB(70, 170, 255), T("SHD"));
+    bar(f, 4, 36, 50, g->hull, g->hull > 35 ? RGB(90, 220, 110) : RGB(255, 80, 70), T("HLL"));
+    snprintf(buf, sizeof buf, T("TORP %d  PWR %d"), g->torps, g->pwr);
     gfx_text(f, buf, 4, 47, 1, RGB(170, 190, 230));
-    snprintf(buf, sizeof buf, "DAYS %d  NRG %d", g->days, g->energy);
+    snprintf(buf, sizeof buf, T("DAYS %d  NRG %d"), g->days, g->energy);
     gfx_text(f, buf, 4, 57, 1, RGB(255, 225, 140));
-    if (cur_feat(g) == FT_ASTEROID) gfx_text(f, "ASTEROIDS: FOES MISS MORE", 4, 67, 1, RGB(210, 160, 90));
-    else if (cur_feat(g) == FT_STORM) { snprintf(buf, sizeof buf, "ION STORM: SHD MAX %d", game_tune.storm_cap); gfx_text(f, buf, 4, 67, 1, RGB(100, 210, 240)); }
-    else if (cur_feat(g) == FT_NEBULA) gfx_text(f, "NEBULA: SENSORS BLIND", 4, 67, 1, RGB(190, 130, 255));
+    if (cur_feat(g) == FT_ASTEROID) gfx_text(f, T("ASTEROIDS: FOES MISS MORE"), 4, 67, 1, RGB(210, 160, 90));
+    else if (cur_feat(g) == FT_STORM) { snprintf(buf, sizeof buf, T("ION STORM: SHD MAX %d"), game_tune.storm_cap); gfx_text(f, buf, 4, 67, 1, RGB(100, 210, 240)); }
+    else if (cur_feat(g) == FT_NEBULA) gfx_text(f, T("NEBULA: SENSORS BLIND"), 4, 67, 1, RGB(190, 130, 255));
     if (g->ch_state != CS_OFF) {   /* 戦闘の挑戦 */
-        char ct[40];
+        char ct[160];
         challenge_text(g, ct, sizeof ct);
         int ly = cur_feat(g) != FT_NONE ? 77 : 67;
-        if (g->ch_state == CS_FAILED) gfx_text(f, "BONUS FAILED", 4, ly, 1, RGB(120, 90, 90));
+        if (g->ch_state == CS_FAILED) gfx_text(f, T("BONUS FAILED"), 4, ly, 1, RGB(120, 90, 90));
         else gfx_text(f, ct, 4, ly, 1, g->ch_state == CS_DONE ? RGB(120, 230, 150) : RGB(255, 225, 120));
     }
     /* 右: 敵の一覧 */
@@ -1836,20 +1841,20 @@ static void hud(const Game *g, Frame *f) {
         int charge = 0, lock = 0;
         for (int i = 0; i < MAX_EN; i++) { if (g->en[i].alive && g->en[i].chg == 1) charge = 1; if (g->en[i].alive && g->en[i].chg == 2) lock = 1; }
         if (!g->bphase && (g->tick / 10) % 2 == 0) {   /* ボスの溜めと狙われが重なったら、2 行とも出す */
-            if (charge) gfx_text_center(f, "WARBIRD CHARGING: RAISE SHIELDS WITH SHD", CX, lock ? 94 : 103, 1, RGB(255, 110, 100));
-            if (lock) gfx_text_center(f, "LOCKED ON: EVADE WITH EVA", CX, 103, 1, RGB(255, 200, 90));
+            if (charge) gfx_text_center(f, T("WARBIRD CHARGING: RAISE SHIELDS WITH SHD"), CX, lock ? 94 : 103, 1, RGB(255, 110, 100));
+            if (lock) gfx_text_center(f, T("LOCKED ON: EVADE WITH EVA"), CX, 103, 1, RGB(255, 200, 90));
         }
     }
     if (g->msg_t > 0) gfx_text_center(f, g->msg, CX, 113, 1, RGB(255, 245, 160));
     /* コマンド行 */
     gfx_rect(f, 0, 125, SCR_W, 15, RGB(8, 10, 22));
     gfx_rect(f, 0, 125, SCR_W, 1, RGB(60, 90, 140));
-    gfx_text(f, "CMD>", 4, 129, 1, RGB(110, 255, 170));
+    gfx_text(f, T("CMD>"), 4, 129, 1, RGB(110, 255, 170));
     if (g->bphase) gfx_text(f, "...", 34, 129, 1, RGB(130, 140, 170));
     else {
         gfx_text(f, g->cmd, 34, 129, 1, RGB(255, 255, 255));
         if ((g->tick / 8) % 2 == 0) gfx_rect(f, 34 + g->cmdlen * 6, 129, 5, 7, RGB(255, 255, 255));
-        if (g->cmdlen == 0) gfx_text(f, "TYPE HELP", 70, 129, 1, RGB(90, 105, 140));
+        if (g->cmdlen == 0) gfx_text(f, T("TYPE HELP"), 70, 129, 1, RGB(90, 105, 140));
     }
 }
 
@@ -1879,14 +1884,14 @@ static const char *const TUT_TEXT[TUT_LAST + 1] = {
 };
 
 static void draw_banner(Frame *f, const char *text, int bx, int y, int bw) {
-    char line[3][48];
+    char line[3][128];
     int n = 0, len = 0;
     for (const char *p = text; ; p++) {
         if (*p == '|' || *p == 0) {
             line[n][len] = 0;
             if (++n >= 3 || *p == 0) break;
             len = 0;
-        } else if (len < 46) line[n][len++] = *p;
+        } else if (len < 126) line[n][len++] = *p;
     }
     int h = n * 10 + 8;
     gfx_rect(f, bx, y, bw, h, RGB(8, 12, 30));
@@ -1954,127 +1959,127 @@ static void render_map(const Game *g, Frame *f) {
 
     /* 右の状況パネル */
     const int rx = 154;
-    char b[48];
-    snprintf(b, sizeof b, "DAYS LEFT %d", g->days);
+    char b[160];
+    snprintf(b, sizeof b, T("DAYS LEFT %d"), g->days);
     gfx_text(f, b, rx, 6, 1, g->days <= 5 ? RGB(255, 100, 90) : RGB(255, 235, 150));
-    bar2(f, rx, 18, 60, g->energy, MAX_ENERGY, RGB(80, 170, 255), "ENERGY");
-    bar2(f, rx, 30, 60, g->hull, 100, g->hull > 35 ? RGB(90, 220, 110) : RGB(255, 80, 70), "HULL");
-    snprintf(b, sizeof b, "ENEMY LEFT %d", game_enemies_total(g));
+    bar2(f, rx, 18, 60, g->energy, MAX_ENERGY, RGB(80, 170, 255), T("ENERGY"));
+    bar2(f, rx, 30, 60, g->hull, 100, g->hull > 35 ? RGB(90, 220, 110) : RGB(255, 80, 70), T("HULL"));
+    snprintf(b, sizeof b, T("ENEMY LEFT %d"), game_enemies_total(g));
     gfx_text(f, b, rx, 44, 1, RGB(255, 120, 100));
     int idx = g->cy * GN + g->cx;
     int tft = g->gal_fvis[idx] ? g->gal_feat[idx] : FT_NONE;
-    snprintf(b, sizeof b, "TARGET %c%d  %s", 'A' + g->cx, g->cy + 1, game_feature_name(tft));
+    snprintf(b, sizeof b, T("TARGET %c%d  %s"), 'A' + g->cx, g->cy + 1, game_feature_name(tft));
     gfx_text(f, b, rx, 62, 1, RGB(255, 225, 90));
-    if (!g->gal_known[idx] && tft == FT_NEBULA) gfx_text(f, "NEBULA: SCANS FAIL", rx, 72, 1, RGB(190, 130, 255));
+    if (!g->gal_known[idx] && tft == FT_NEBULA) gfx_text(f, T("NEBULA: SCANS FAIL"), rx, 72, 1, RGB(190, 130, 255));
     else if (!g->gal_known[idx]) {
-        char sc[40];
-        snprintf(sc, sizeof sc, "NOT SCANNED  L: SCAN E%d", lscan_cost(g));
+        char sc[160];
+        snprintf(sc, sizeof sc, T("NOT SCANNED  L: SCAN E%d"), lscan_cost(g));
         gfx_text(f, sc, rx, 72, 1, g->energy >= lscan_cost(g) ? RGB(140, 200, 230) : RGB(140, 150, 180));
     }
     else if (g->gal_n[idx]) {
-        snprintf(b, sizeof b, "RAIDERS %d%s", g->gal_n[idx], g->gal_heavy[idx] ? " + WARBIRD" : "");
+        snprintf(b, sizeof b, T("RAIDERS %d%s"), g->gal_n[idx], g->gal_heavy[idx] ? T(" + WARBIRD") : "");
         gfx_text(f, b, rx, 72, 1, RGB(255, 110, 100));
     } else if (g->gal_base[idx]) {
-        snprintf(b, sizeof b, "STARBASE  STOCK %d", g->gal_stock[idx]);
+        snprintf(b, sizeof b, T("STARBASE  STOCK %d"), g->gal_stock[idx]);
         gfx_text(f, b, rx, 72, 1, RGB(90, 255, 140));
     }
-    else gfx_text(f, "QUIET SECTOR", rx, 72, 1, RGB(160, 180, 220));
+    else gfx_text(f, T("QUIET SECTOR"), rx, 72, 1, RGB(160, 180, 220));
     int d = cheb(g->gx, g->gy, g->cx, g->cy);
     if (d > 0) {
         int ok = g->energy >= cost_energy(g, d);
-        snprintf(b, sizeof b, "WARP E%d  D%d", cost_energy(g, d), cost_days(d));
+        snprintf(b, sizeof b, T("WARP E%d  D%d"), cost_energy(g, d), cost_days(d));
         gfx_text(f, b, rx, 82, 1, ok ? RGB(170, 230, 200) : RGB(255, 100, 90));
-    } else gfx_text(f, "HERE", rx, 82, 1, RGB(120, 190, 255));
+    } else gfx_text(f, T("HERE"), rx, 82, 1, RGB(120, 190, 255));
     int sg = -1;
     for (int i = 0; i < GN * GN; i++) if (g->gal_siege[i]) sg = i;
     if (sg >= 0) {
-        snprintf(b, sizeof b, "ALERT! BASE %c%d UNDER ATTACK", 'A' + sg % GN, sg / GN + 1);
+        snprintf(b, sizeof b, T("ALERT! BASE %c%d UNDER ATTACK"), 'A' + sg % GN, sg / GN + 1);
         gfx_text(f, b, rx, 102, 1, RGB(255, 110, 100));
-        snprintf(b, sizeof b, "%d DAYS LEFT. FREE IT NOW", g->gal_siege[sg]);
+        snprintf(b, sizeof b, T("%d DAYS LEFT. FREE IT NOW"), g->gal_siege[sg]);
         gfx_text(f, b, rx, 111, 1, RGB(255, 170, 150));
     } else {
-        gfx_text(f, "BASE STOCK IS LIMITED. EACH", rx, 103, 1, RGB(110, 130, 170));
-        gfx_text(f, "REFILL USES ONE", rx, 112, 1, RGB(110, 130, 170));
+        gfx_text(f, T("BASE STOCK IS LIMITED. EACH"), rx, 103, 1, RGB(110, 130, 170));
+        gfx_text(f, T("REFILL USES ONE"), rx, 112, 1, RGB(110, 130, 170));
     }
     if (g->msg_t > 0) gfx_text_center(f, g->msg, SCR_W / 2, 130, 1, RGB(255, 245, 160));
     if (!g->tut && g->gal_base[g->gy * GN + g->gx] && g->upg != UP_ALL && g->gal_stock[g->gy * GN + g->gx] >= game_tune.upg_stock)
-        gfx_text(f, "U: STARBASE REFIT", rx, 92, 1, RGB(120, 230, 150));
+        gfx_text(f, T("U: STARBASE REFIT"), rx, 92, 1, RGB(120, 230, 150));
     if (!g->tut) {   /* 勲章をいま狙えているか(金色が点灯) */
         static const char *const TAG[5] = {"SW", "UN", "BG", "IH", "FR"};
-        for (int i = 0; i < 5; i++) gfx_text(f, TAG[i], rx + i * 30, 121, 1, (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110));
+        for (int i = 0; i < 5; i++) gfx_text(f, T(TAG[i]), rx + i * 30, 121, 1, (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110));
     }
     buttons(g, f);
 }
 
 static void draw_brief(const Game *g, Frame *f) {
-    char b[48];
+    char b[160];
     int sectors = 0;
     for (int i = 0; i < GN * GN; i++) sectors += g->gal_n[i] > 0 ? 1 : 0;
     gfx_rect(f, 14, 8, 292, 154, RGB(6, 10, 26));
     gfx_frame_rect(f, 14, 8, 292, 154, RGB(110, 210, 255));
-    gfx_text_center(f, "MISSION BRIEFING", CX, 16, 2, RGB(255, 245, 160));
-    gfx_text_center(f, "RAIDERS HAVE INVADED THE GALAXY.", CX, 44, 1, RGB(215, 225, 245));
-    snprintf(b, sizeof b, "%d SHIPS IN %d SECTORS. A WARBIRD", game_enemies_total(g), sectors);
+    gfx_text_center(f, T("MISSION BRIEFING"), CX, 16, 2, RGB(255, 245, 160));
+    gfx_text_center(f, T("RAIDERS HAVE INVADED THE GALAXY."), CX, 44, 1, RGB(215, 225, 245));
+    snprintf(b, sizeof b, T("%d SHIPS IN %d SECTORS. A WARBIRD"), game_enemies_total(g), sectors);
     gfx_text_center(f, b, CX, 58, 1, RGB(255, 140, 130));
-    gfx_text_center(f, "LEADS THEM FROM A FAR CORNER.", CX, 68, 1, RGB(255, 140, 130));
-    snprintf(b, sizeof b, "DESTROY THEM ALL IN %d DAYS.", g->days);
+    gfx_text_center(f, T("LEADS THEM FROM A FAR CORNER."), CX, 68, 1, RGB(255, 140, 130));
+    snprintf(b, sizeof b, T("DESTROY THEM ALL IN %d DAYS."), g->days);
     gfx_text_center(f, b, CX, 86, 1, RGB(255, 245, 160));
-    gfx_text_center(f, "BASES RESUPPLY YOU. SAVE THEM FROM", CX, 104, 1, RGB(215, 225, 245));
-    gfx_text_center(f, "SIEGE BEFORE THE TIMER RUNS OUT.", CX, 114, 1, RGB(215, 225, 245));
-    snprintf(b, sizeof b, "%s NO. %d   LEVEL %s", g->daily ? "DAILY GALAXY" : "GALAXY", g->gal_id, game_level_name(g->lvl));
+    gfx_text_center(f, T("BASES RESUPPLY YOU. SAVE THEM FROM"), CX, 104, 1, RGB(215, 225, 245));
+    gfx_text_center(f, T("SIEGE BEFORE THE TIMER RUNS OUT."), CX, 114, 1, RGB(215, 225, 245));
+    snprintf(b, sizeof b, T("%s NO. %d   LEVEL %s"), g->daily ? T("DAILY GALAXY") : T("GALAXY"), g->gal_id, game_level_name(g->lvl));
     gfx_text_center(f, b, CX, 134, 1, RGB(120, 230, 150));
-    if ((g->tick / 15) % 2 == 0) gfx_text_center(f, "ENTER: LAUNCH   ESC: BACK", CX, 148, 1, RGB(255, 210, 120));
+    if ((g->tick / 15) % 2 == 0) gfx_text_center(f, T("ENTER: LAUNCH   ESC: BACK"), CX, 148, 1, RGB(255, 210, 120));
 }
 
 static void draw_result(const Game *g, Frame *f, int win) {
-    char b[64];
+    char b[160];
     gfx_rect(f, 10, 4, 300, 162, RGB(6, 10, 26));
     gfx_frame_rect(f, 10, 4, 300, 162, win ? RGB(110, 210, 255) : RGB(220, 110, 100));
     if (win) {
         static const uint16_t RK[4] = {RGB(190, 190, 200), RGB(120, 200, 255), RGB(130, 255, 160), RGB(255, 230, 90)};
-        gfx_text_center(f, "GALAXY CLEAR", CX, 8, 2, RGB(255, 255, 255));
+        gfx_text_center(f, T("GALAXY CLEAR"), CX, 8, 2, RGB(255, 255, 255));
         gfx_text_center(f, epilogue(g), CX, 25, 1, RGB(170, 190, 230));
-        gfx_text(f, "RANK", 30, 34, 1, RGB(170, 190, 230));
+        gfx_text(f, T("RANK"), 30, 34, 1, RGB(170, 190, 230));
         gfx_text(f, game_rank_name(g->rank), 30, 44, 4, RK[g->rank]);
-        snprintf(b, sizeof b, "SCORE %d", g->score);
+        snprintf(b, sizeof b, T("SCORE %d"), g->score);
         gfx_text(f, b, 84, 36, 2, RGB(255, 255, 255));
-        if (g->demo || g->autop) gfx_text(f, "AUTOPLAY: NOT RECORDED", 84, 56, 1, RGB(150, 165, 200));
-        else if (g->new_best) { if ((g->tick / 10) % 2 == 0) gfx_text(f, "NEW BEST!", 84, 56, 1, RGB(255, 230, 90)); }
-        else if (g->daily) { snprintf(b, sizeof b, "DAILY BEST %d", g->rec_daily_best); gfx_text(f, b, 84, 56, 1, RGB(150, 165, 200)); }
-        else { snprintf(b, sizeof b, "BEST %s %d", game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl]); gfx_text(f, b, 84, 56, 1, RGB(150, 165, 200)); }
+        if (g->demo || g->autop) gfx_text(f, T("AUTOPLAY: NOT RECORDED"), 84, 56, 1, RGB(150, 165, 200));
+        else if (g->new_best) { if ((g->tick / 10) % 2 == 0) gfx_text(f, T("NEW BEST!"), 84, 56, 1, RGB(255, 230, 90)); }
+        else if (g->daily) { snprintf(b, sizeof b, T("DAILY BEST %d"), g->rec_daily_best); gfx_text(f, b, 84, 56, 1, RGB(150, 165, 200)); }
+        else { snprintf(b, sizeof b, T("BEST %s %d"), game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl]); gfx_text(f, b, 84, 56, 1, RGB(150, 165, 200)); }
         snprintf(b, sizeof b, "%s", game_level_name(g->lvl));
         gfx_text(f, b, 232, 56, 1, RGB(120, 230, 150));
-        snprintf(b, sizeof b, "BONUS %d/%d", g->bonus_done, g->bonus_total);
+        snprintf(b, sizeof b, T("BONUS %d/%d"), g->bonus_done, g->bonus_total);
         gfx_text(f, b, 232, 66, 1, RGB(255, 225, 120));
-        snprintf(b, sizeof b, "DAYS LEFT %d  HULL %d  RAIDERS %d  WRECKS %d", g->days, g->hull, g->kills, g->wrecks);
+        snprintf(b, sizeof b, T("DAYS LEFT %d  HULL %d  RAIDERS %d  WRECKS %d"), g->days, g->hull, g->kills, g->wrecks);
         gfx_text_center(f, b, CX, 80, 1, RGB(200, 220, 255));
         static const char *const MN[5] = {"SWIFT      10+ DAYS LEFT", "UNBROKEN   NO SHIP LOST", "BASE GUARD SAVED A BASE, LOST NONE",
                                           "IRON HULL  NEVER BELOW 50", "FRUGAL     150+ ENERGY LEFT"};
         for (int i = 0; i < 5; i++) {
             int got = (g->medals >> i) & 1;
-            snprintf(b, sizeof b, "%c %s", got ? '*' : '-', MN[i]);
+            snprintf(b, sizeof b, "%c %s", got ? '*' : '-', T(MN[i]));
             gfx_text(f, b, 34, 96 + i * 10, 1, got ? RGB(255, 230, 90) : RGB(90, 105, 140));
         }
-        { char ft[48]; snprintf(ft, sizeof ft, "ENTER: TITLE   R: RETRY GALAXY %d", g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
+        { char ft[160]; snprintf(ft, sizeof ft, T("ENTER: TITLE   R: RETRY GALAXY %d"), g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
     } else {
-        gfx_text_center(f, "OUT OF TIME", CX, 12, 2, RGB(255, 255, 255));
+        gfx_text_center(f, T("OUT OF TIME"), CX, 12, 2, RGB(255, 255, 255));
         int flag = 0;
         for (int i = 0; i < GN * GN; i++) flag += g->gal_heavy[i] && g->gal_n[i] ? 1 : 0;
-        snprintf(b, sizeof b, "ENEMIES LEFT %d   WARBIRD %s", game_enemies_total(g), flag ? "ALIVE" : "DOWN");
+        snprintf(b, sizeof b, T("ENEMIES LEFT %d   WARBIRD %s"), game_enemies_total(g), flag ? T("ALIVE") : T("DOWN"));
         gfx_text_center(f, b, CX, 42, 1, RGB(255, 170, 150));
-        snprintf(b, sizeof b, "SHIPS LOST %d   REFILLS %d   BASES LOST %d", g->wrecks, g->refills, g->bases_lost);
+        snprintf(b, sizeof b, T("SHIPS LOST %d   REFILLS %d   BASES LOST %d"), g->wrecks, g->refills, g->bases_lost);
         gfx_text_center(f, b, CX, 54, 1, RGB(200, 220, 255));
         const char *t1, *t2;
-        if (g->wrecks >= 2) { t1 = "EACH LOST SHIP COSTS DAYS."; t2 = "RAISE SHD OR RETREAT BEFORE HULL IS LOW."; }
-        else if (g->refills >= 4) { t1 = "REFILLS AND LONG WARPS EAT DAYS."; t2 = "USE TORPEDOES UP CLOSE TO END FIGHTS FAST."; }
-        else if (g->bases_lost >= 1) { t1 = "A BASE FELL. FREE A BASE UNDER SIEGE FIRST."; t2 = "IT RESTOCKS THE BASE AND GIVES 2 TORPEDOES."; }
-        else { t1 = "WARP STRAIGHT TO ENEMIES. DO NOT WANDER."; t2 = "PHA IS WEAK FAR AWAY. TORPEDOES HIT HARD."; }
-        gfx_text_center(f, "THE RAIDERS HOLD THE GALAXY. FOR NOW.", CX, 70, 1, RGB(170, 190, 230));
-        gfx_text_center(f, "HINT", CX, 84, 1, RGB(255, 230, 90));
+        if (g->wrecks >= 2) { t1 = T("EACH LOST SHIP COSTS DAYS."); t2 = T("RAISE SHD OR RETREAT BEFORE HULL IS LOW."); }
+        else if (g->refills >= 4) { t1 = T("REFILLS AND LONG WARPS EAT DAYS."); t2 = T("USE TORPEDOES UP CLOSE TO END FIGHTS FAST."); }
+        else if (g->bases_lost >= 1) { t1 = T("A BASE FELL. FREE A BASE UNDER SIEGE FIRST."); t2 = T("IT RESTOCKS THE BASE AND GIVES 2 TORPEDOES."); }
+        else { t1 = T("WARP STRAIGHT TO ENEMIES. DO NOT WANDER."); t2 = T("PHA IS WEAK FAR AWAY. TORPEDOES HIT HARD."); }
+        gfx_text_center(f, T("THE RAIDERS HOLD THE GALAXY. FOR NOW."), CX, 70, 1, RGB(170, 190, 230));
+        gfx_text_center(f, T("HINT"), CX, 84, 1, RGB(255, 230, 90));
         gfx_text_center(f, t1, CX, 98, 1, RGB(215, 225, 245));
         gfx_text_center(f, t2, CX, 109, 1, RGB(215, 225, 245));
-        if (g->lvl != LV_EASY) gfx_text_center(f, "TRY EASY IF THE FIGHTS FEEL TOUGH.", CX, 128, 1, RGB(120, 230, 150));
-        { char ft[48]; snprintf(ft, sizeof ft, "ENTER: TITLE   R: RETRY GALAXY %d", g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
+        if (g->lvl != LV_EASY) gfx_text_center(f, T("TRY EASY IF THE FIGHTS FEEL TOUGH."), CX, 128, 1, RGB(120, 230, 150));
+        { char ft[160]; snprintf(ft, sizeof ft, T("ENTER: TITLE   R: RETRY GALAXY %d"), g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
     }
 }
 
@@ -2193,15 +2198,15 @@ static void storm_noise(const Game *g, Frame *f) {
 
 /* 記録の画面: 難易度ごとの成績と、通算 */
 static void draw_stats(const Game *g, Frame *f) {
-    char b[64];
+    char b[160];
     gfx_rect(f, 0, 0, SCR_W, SCR_H, RGB(8, 12, 28));
     gfx_frame_rect(f, 4, 2, SCR_W - 8, SCR_H - 4, RGB(110, 140, 220));
-    gfx_text_center(f, "RECORDS", CX, 8, 2, RGB(255, 245, 160));
-    gfx_text(f, "LEVEL", 12, 30, 1, RGB(150, 170, 220));
-    gfx_text(f, "WON", 62, 30, 1, RGB(150, 170, 220));
-    gfx_text(f, "RATE", 104, 30, 1, RGB(150, 170, 220));
-    gfx_text(f, "BEST", 146, 30, 1, RGB(150, 170, 220));
-    gfx_text(f, "DAYS LEFT MAX/AVG", 208, 30, 1, RGB(150, 170, 220));
+    gfx_text_center(f, T("RECORDS"), CX, 8, 2, RGB(255, 245, 160));
+    gfx_text(f, T("LEVEL"), 12, 30, 1, RGB(150, 170, 220));
+    gfx_text(f, T("WON"), 62, 30, 1, RGB(150, 170, 220));
+    gfx_text(f, T("RATE"), 104, 30, 1, RGB(150, 170, 220));
+    gfx_text(f, T("BEST"), 146, 30, 1, RGB(150, 170, 220));
+    gfx_text(f, T("DAYS LEFT MAX/AVG"), 208, 30, 1, RGB(150, 170, 220));
     static const uint16_t LVCOL[LV_COUNT] = {RGB(120, 230, 150), RGB(255, 230, 120), RGB(255, 120, 110)};
     for (int i = 0; i < LV_COUNT; i++) {
         int y = 42 + i * 12, won = g->rec_clear[i], played = won + g->rs.lose[i];
@@ -2215,21 +2220,22 @@ static void draw_stats(const Game *g, Frame *f) {
         if (won > 0) { int a10 = g->rs.dsum[i] * 10 / won; snprintf(b, sizeof b, "%d / %d.%d", g->rs.dbest[i], a10 / 10, a10 % 10); } else snprintf(b, sizeof b, "-");
         gfx_text(f, b, 208, y, 1, RGB(215, 225, 245));
     }
-    snprintf(b, sizeof b, "RAIDERS %d   WARBIRDS %d   BASES SAVED %d", g->rs.kills, g->rs.warbirds, g->rs.saved);
+    snprintf(b, sizeof b, T("RAIDERS %d   WARBIRDS %d   BASES SAVED %d"), g->rs.kills, g->rs.warbirds, g->rs.saved);
     gfx_text_center(f, b, CX, 83, 1, RGB(200, 220, 255));
-    snprintf(b, sizeof b, "WIN STREAK %d   BEST STREAK %d   GAMES %d", g->rs.streak, g->rs.sbest, g->rec_starts);
+    snprintf(b, sizeof b, T("WIN STREAK %d   BEST STREAK %d   GAMES %d"), g->rs.streak, g->rs.sbest, g->rec_starts);
     gfx_text_center(f, b, CX, 95, 1, RGB(200, 220, 255));
-    snprintf(b, sizeof b, "BONUS CLEARED %d OF %d", g->rs.bonus_done, g->rs.bonus_total);
+    snprintf(b, sizeof b, T("BONUS CLEARED %d OF %d"), g->rs.bonus_done, g->rs.bonus_total);
     gfx_text_center(f, b, CX, 106, 1, RGB(255, 225, 120));
-    gfx_text_center(f, "MEDALS EARNED", CX, 118, 1, RGB(255, 230, 90));
-    snprintf(b, sizeof b, "SWIFT %d   UNBROKEN %d   BASE GUARD %d", g->rs.medal[0], g->rs.medal[1], g->rs.medal[2]);
+    gfx_text_center(f, T("MEDALS EARNED"), CX, 118, 1, RGB(255, 230, 90));
+    snprintf(b, sizeof b, T("SWIFT %d   UNBROKEN %d   BASE GUARD %d"), g->rs.medal[0], g->rs.medal[1], g->rs.medal[2]);
     gfx_text_center(f, b, CX, 129, 1, RGB(255, 230, 90));
-    snprintf(b, sizeof b, "IRON HULL %d   FRUGAL %d", g->rs.medal[3], g->rs.medal[4]);
+    snprintf(b, sizeof b, T("IRON HULL %d   FRUGAL %d"), g->rs.medal[3], g->rs.medal[4]);
     gfx_text_center(f, b, CX, 139, 1, RGB(255, 230, 90));
-    gfx_text_center(f, "ENTER: BACK", CX, 153, 1, RGB(255, 210, 120));
+    gfx_text_center(f, T("ENTER: BACK"), CX, 153, 1, RGB(255, 210, 120));
 }
 
 void game_render(const Game *g, Frame *f) {
+    lang_set(g->lang);
     if (g->state == ST_STATS) { draw_stats(g, f); return; }
     if (g->state == ST_TITLE) {
         Game t = *g;
@@ -2238,7 +2244,7 @@ void game_render(const Game *g, Frame *f) {
         draw_world(&t, f, 0);
         gfx_rect(f, 0, VIEW_H, SCR_W, SCR_H - VIEW_H, RGB(14, 16, 26));
         gfx_rect(f, 0, VIEW_H, SCR_W, 1, RGB(70, 90, 140));
-        gfx_text_center(f, "NOVA PATROL", CX, 20, 3, RGB(130, 200, 255));
+        gfx_text_center(f, T("NOVA PATROL"), CX, 20, 3, RGB(130, 200, 255));
         {   /* 題名の下の飾り罫: 中央にひし形、両端に短い縦線 */
             const uint16_t c1 = RGB(120, 190, 255), c2 = RGB(60, 100, 160);
             gfx_rect(f, 36, 49, 112, 1, c1); gfx_rect(f, 172, 49, 112, 1, c1);
@@ -2255,27 +2261,27 @@ void game_render(const Game *g, Frame *f) {
         int n = 4 + g->can_continue, first = g->can_continue ? 0 : 1, step = n == 5 ? 11 : 12;
         for (int i = 0; i < n; i++) {
             int y = (n == 5 ? 57 : 59) + i * step, sel = i == g->menu;
-            const char *label = ITEMS[first + i];
+            const char *label = T(ITEMS[first + i]);
             gfx_text_center(f, label, CX, y, 1, sel ? RGB(255, 230, 120) : RGB(150, 165, 200));
             if (sel && (g->tick / 12) % 2 == 0) gfx_text(f, ">", CX - gfx_text_width(label, 1) / 2 - 12, y, 1, RGB(255, 230, 120));
         }
         {
             static const uint16_t LVCOL[LV_COUNT] = {RGB(120, 230, 150), RGB(255, 230, 120), RGB(255, 120, 110)};
-            char dm[56];
+            char dm[160];
             snprintf(dm, sizeof dm, "< %s >", game_level_name(g->lvl));
             gfx_text_center(f, dm, CX, n == 5 ? 113 : 110, 1, LVCOL[g->lvl]);
             int item = g->menu - g->can_continue;   /* -1: CONTINUE、0: START、1: DAILY ... */
-            if (item < 0) snprintf(dm, sizeof dm, "SAVED: %d DAYS LEFT  %d RAIDERS  %s", g->cont_days, g->cont_enemies, game_level_name(g->cont_lvl));
+            if (item < 0) snprintf(dm, sizeof dm, T("SAVED: %d DAYS LEFT  %d RAIDERS  %s"), g->cont_days, g->cont_enemies, game_level_name(g->cont_lvl));
             else if (item == 1) {   /* 毎日の銀河: 今日の番号と、今日のベスト */
                 int ymd = g->today > 0 ? g->today : 20260101;
                 int best = g->rec_daily_ymd == ymd ? g->rec_daily_best : 0;
-                if (best > 0) snprintf(dm, sizeof dm, "TODAY NO. %d   BEST %d", daily_id(ymd), best);
-                else snprintf(dm, sizeof dm, "TODAY NO. %d   NOT PLAYED YET", daily_id(ymd));
-            } else if (g->rec_best[g->lvl] > 0) snprintf(dm, sizeof dm, "BEST %s %d  CLEARS %d  GAMES %d", game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl], g->rec_clear[g->lvl], g->rec_starts);
-            else snprintf(dm, sizeof dm, "CLEAR THE GALAXY IN %d DAYS", game_start_days(g));
+                if (best > 0) snprintf(dm, sizeof dm, T("TODAY NO. %d   BEST %d"), daily_id(ymd), best);
+                else snprintf(dm, sizeof dm, T("TODAY NO. %d   NOT PLAYED YET"), daily_id(ymd));
+            } else if (g->rec_best[g->lvl] > 0) snprintf(dm, sizeof dm, T("BEST %s %d  CLEARS %d  GAMES %d"), game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl], g->rec_clear[g->lvl], g->rec_starts);
+            else snprintf(dm, sizeof dm, T("CLEAR THE GALAXY IN %d DAYS"), game_start_days(g));
             gfx_text_center(f, dm, CX, n == 5 ? 126 : 124, 1, RGB(120, 140, 185));
         }
-        gfx_text_center(f, "F/X:SELECT Z/C:LEVEL R:RECORDS ENTER:GO ESC:QUIT", CX, 153, 1, RGB(170, 190, 230));
+        gfx_text_center(f, T("F/X:MOVE Z/C:LEVEL R:RECS G:LANG ENTER:GO ESC:QUIT"), CX, 153, 1, RGB(170, 190, 230));
         return;
     }
     int under = g->state == ST_PAUSE ? g->prev_state : g->state;
@@ -2290,27 +2296,27 @@ void game_render(const Game *g, Frame *f) {
         if (under != ST_WARP) hud(g, f);
         buttons(g, f);
     }
-    if (g->state == ST_EVENT) draw_banner(f, EV_TEXT[g->ev_kind % 4], 20, 82, 280);
+    if (g->state == ST_EVENT) draw_banner(f, T(EV_TEXT[g->ev_kind % 4]), 20, 82, 280);
     if (g->state == ST_MAP && g->story_id > 0) {   /* 傍受した通信 */
         gfx_rect(f, 12, 58, 296, 74, RGB(4, 6, 16));   /* 後ろの地図の文字を隠す */
         gfx_frame_rect(f, 12, 58, 296, 74, RGB(60, 90, 140));
         draw_banner(f, game_story_text(g->story_id), 20, 66, 280);
-        if ((g->tick / 15) % 2 == 0) gfx_text_center(f, "PRESS ANY KEY", CX, 114, 1, RGB(255, 210, 120));
+        if ((g->tick / 15) % 2 == 0) gfx_text_center(f, T("PRESS ANY KEY"), CX, 114, 1, RGB(255, 210, 120));
     }
     if (g->tut && (under == ST_MAP || under == ST_PLAY)) {
         /* 地図の上に重ねるとカーソルを隠すので、地図では右のパネルに出す */
-        if (under == ST_MAP) draw_banner(f, TUT_TEXT[g->tut], 152, 96, 166);
-        else draw_banner(f, TUT_TEXT[g->tut], 20, 86, 280);
+        if (under == ST_MAP) draw_banner(f, T(TUT_TEXT[g->tut]), 152, 96, 166);
+        else draw_banner(f, T(TUT_TEXT[g->tut]), 20, 86, 280);
     }
     if (g->autop && (under == ST_MAP || under == ST_PLAY)) {
         gfx_rect(f, 252, 128, 64, 11, RGB(70, 20, 30));
         gfx_frame_rect(f, 252, 128, 64, 11, RGB(255, 110, 100));
-        gfx_text_center(f, g->demo ? "DEMO" : "AUTO", 284, 130, 1, RGB(255, 190, 170));
+        gfx_text_center(f, g->demo ? T("DEMO") : T("AUTO"), 284, 130, 1, RGB(255, 190, 170));
     }
     if (g->state == ST_PAUSE) {
-        char b[32];
-        snprintf(b, sizeof b, "A: AUTO %s   M: SOUND %s", g->autop ? "ON" : "OFF", g->mute ? "OFF" : "ON");
-        overlay(f, "PAUSED", b, (g->tut || g->demo) ? "ENTER: RESUME  ESC: QUIT" : "ENTER: RESUME  ESC: SAVE, QUIT");
+        char b[160];
+        snprintf(b, sizeof b, T("A: AUTO %s   M: SOUND %s"), g->autop ? T("ON") : T("OFF"), g->mute ? T("OFF") : T("ON"));
+        overlay(f, T("PAUSED"), b, (g->tut || g->demo) ? T("ENTER: RESUME  ESC: QUIT") : T("ENTER: RESUME  ESC: SAVE, QUIT"));
     }
     if (g->toast_t > 0 && (g->state == ST_MAP || g->state == ST_PLAY)) {   /* 勲章の知らせ */
         uint16_t col = g->toast_bad ? RGB(255, 130, 110) : RGB(255, 230, 90);
@@ -2323,25 +2329,25 @@ void game_render(const Game *g, Frame *f) {
         if (g->boss_t > 85) gfx_frame_rect(f, 0, 0, SCR_W, VIEW_H, RGB(255, 255, 255));
         gfx_rect(f, 50, 40, 220, 34, RGB(6, 10, 26));
         gfx_frame_rect(f, 50, 40, 220, 34, col);
-        gfx_text_center(f, "WARBIRD DOWN!", CX, 46, 2, col);
-        gfx_text_center(f, "THE FLAGSHIP IS DESTROYED", CX, 64, 1, RGB(200, 220, 255));
+        gfx_text_center(f, T("WARBIRD DOWN!"), CX, 46, 2, col);
+        gfx_text_center(f, T("THE FLAGSHIP IS DESTROYED"), CX, 64, 1, RGB(200, 220, 255));
     }
     if (g->state == ST_REFIT) {
         gfx_rect(f, 16, 10, 288, 122, RGB(6, 10, 26));
         gfx_frame_rect(f, 16, 10, 288, 122, RGB(110, 210, 255));
-        gfx_text_center(f, "STARBASE REFIT", CX, 16, 2, RGB(255, 245, 160));
-        char b[48];
-        snprintf(b, sizeof b, "COST: %d STOCK + %d DAY.  STOCK HERE %d", game_tune.upg_stock, game_tune.upg_days, refit_stock_here(g));
+        gfx_text_center(f, T("STARBASE REFIT"), CX, 16, 2, RGB(255, 245, 160));
+        char b[160];
+        snprintf(b, sizeof b, T("COST: %d STOCK + %d DAY.  STOCK HERE %d"), game_tune.upg_stock, game_tune.upg_days, refit_stock_here(g));
         gfx_text_center(f, b, CX, 36, 1, RGB(200, 220, 255));
         for (int i = 0; i < 5; i++) {
             int y = 50 + i * 14, own = (g->upg >> i) & 1, sel = i == g->ref_sel;
             uint16_t col = own ? RGB(110, 130, 110) : sel ? RGB(255, 230, 120) : RGB(190, 205, 235);
             if (sel) gfx_rect(f, 24, y - 3, 272, 12, RGB(28, 40, 76));
-            snprintf(b, sizeof b, "%-8s %s", UP_NAME[i], UP_DESC[i]);
+            snprintf(b, sizeof b, lang_get() == LANG_JA ? "%s　%s" : "%-8s %s", T(UP_NAME[i]), T(UP_DESC[i]));
             gfx_text(f, b, 34, y, 1, col);
-            if (own) gfx_text(f, "INSTALLED", 232, y, 1, RGB(120, 230, 150));
+            if (own) gfx_text(f, T("INSTALLED"), 232, y, 1, RGB(120, 230, 150));
         }
-        gfx_text_center(f, "F/X: SELECT   ENTER: BUY   ESC: BACK", CX, 122, 1, RGB(255, 210, 120));
+        gfx_text_center(f, T("F/X: SELECT   ENTER: BUY   ESC: BACK"), CX, 122, 1, RGB(255, 210, 120));
     }
     if (g->state == ST_BRIEF) draw_brief(g, f);
     else if (g->state == ST_WIN) draw_result(g, f, 1);

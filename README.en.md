@@ -8,7 +8,7 @@ No fast reflexes needed. The story, names, shapes and screens are all original.
 
 ## Modes
 
-On the title screen, use F / X (up / down; the arrow keys work too) and Enter. Z / C (or the left / right arrows) choose the level.
+On the title screen, use F / X (up / down; the arrow keys work too) and Enter. Z / C (or the left / right arrows) choose the level, and G switches the display language (Japanese / English).
 
 - **CONTINUE**: appears first, only when a suspended game exists. Resumes where you left off, at the level you saved.
 - **START GAME**: the real game. A mission briefing (number of raiders, deadline) comes first.
@@ -20,6 +20,7 @@ On the title screen, use F / X (up / down; the arrow keys work too) and Enter. Z
 - **Voice**: a male English voice with 19 lines (`Red alert`, `Torpedo away`, `Warbird charging. Raise shields`, `Warbird destroyed`, `Locked on. Evade`, and more).
   Voice lines do not overlap in quick succession; urgent ones win. `M` mutes them together with the effects.
 - **Music**: four original tracks (galaxy map, battle, flagship battle, hull in danger) that switch with the situation. On the device they play through PipeWire's `pw-play`. `M` mutes them too.
+- **Display language**: English and Japanese. Press `G` on the title screen to switch (the choice is saved with your records). On the first launch it starts in Japanese if the environment language is Japanese (for example `LANG=ja_JP.UTF-8`). The voice stays English.
 - Autoplay during a game: press `A` on the pause screen. While it is on, `AUTO` shows at the lower right.
 
 ## Rules
@@ -182,3 +183,14 @@ python3 tools/make_music.py assets/music     # regenerate the music
 ## License
 
 MIT
+
+For Japanese text, the game embeds only the glyphs it needs from the **Misaki font** (c) 2002-2021 Num Kadoma, 8x8 dots, <https://littlelimit.net/misaki.htm>.
+The Misaki font may be used, copied and distributed freely, with or without modification, commercially or not (no warranty).
+The original notice is in `assets/font/misaki-LICENSE.txt`.
+
+## Adding or fixing translations
+
+- Screen text is written in the source as `T("English original")`. The Japanese translations are in `tools/lang_ja.py`.
+- After editing them, run `python3 tools/make_lang.py <misaki_gothic.bdf>` to regenerate `src/lang_ja.h` (the translation table) and `src/font_ja.h` (the glyphs in use).
+  The `bdf` file is the BDF edition of the Misaki font from its author.
+- `make test` checks for missing translations and for mismatched format specifiers (`%d` and so on).

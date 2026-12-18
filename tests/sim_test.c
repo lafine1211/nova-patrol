@@ -1,5 +1,6 @@
 /* 画面なしの動作試験。コマンドを打つ自動操縦で、最後まで遊べるか・難しすぎないかを見る */
 #include "../src/game.h"
+#include "../src/lang.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -91,12 +92,13 @@ static void battle_bot(Game *g, Input *in, const Bot *bot) {
 }
 
 static int test_lvl = LV_NORMAL;
+static int test_lang = LANG_EN;
 
 static int run(unsigned seed, int careful, int max_ticks, int verbose) {
     static Game g;
     static Frame f;
     Bot bot = {careful};
-    g.lvl = test_lvl; g.lvl_set = 1;
+    g.lvl = test_lvl; g.lvl_set = 1; g.lang = test_lang;
     game_init(&g, seed);
     int ticks = 0, minhull = 100;
     for (; ticks < max_ticks && g.state != ST_WIN && g.state != ST_LOSE; ticks++) {
@@ -593,6 +595,32 @@ static int test_story(void) {
     return ok && a && b && c && d && e && f && len_ok;
 }
 
+/* 日本語: 切り替えキー、翻訳の表、記録への保存、そして、遊びの全体で、翻訳の抜けが出ないこと */
+static int test_japanese(void) {
+    static Game g, h;
+    game_init(&g, 41);
+    int a = g.lang == LANG_EN && lang_get() == LANG_EN;
+    feed(&g, "G", 0, 0);
+    int b = g.lang == LANG_JA && lang_get() == LANG_JA && g.rec_dirty;           /* タイトルで G: 言語を切り替える */
+    int c = strcmp(T("START GAME"), "START GAME") != 0 && (unsigned char)T("START GAME")[0] >= 0x80;
+    int d = !strcmp(T("a string that is not in the table"), "a string that is not in the table");   /* 表になければ原文 */
+    feed(&g, "G", 0, 0);
+    int e = g.lang == LANG_EN && !strcmp(T("START GAME"), "START GAME");        /* 英語に戻る */
+    /* 記録に保存され、タイトルに戻っても残る。言語のない古い記録は、いまの言語のまま */
+    g.lang = LANG_JA;
+    int rv[RECORD_N]; game_record_get(&g, rv);
+    game_init(&h, 5); game_record_set(&h, rv);
+    int f = h.lang == LANG_JA;
+    int old[RECORD_N]; memset(old, 0, sizeof old);
+    for (int k = 0; k < RECORD_N_OLD; k++) old[k] = rv[k];
+    game_init(&h, 6); h.lang = LANG_JA; game_record_set(&h, old);
+    int i1 = h.lang == LANG_JA;
+    game_init(&h, 7); h.lang = LANG_JA; feed(&h, "", IN_OK, 5); int j = h.lang == LANG_JA;   /* 遊びを始めても、言語は残る */
+    printf("japanese: %s\n", a && b && c && d && e && f && i1 && j ? "ok" : "NG");
+    if (!(a && b && c && d && e && f && i1 && j)) printf("  a%d b%d c%d d%d e%d f%d i%d j%d\n", a, b, c, d, e, f, i1, j);
+    return a && b && c && d && e && f && i1 && j;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -625,6 +653,14 @@ int main(void) {
     test_lvl = LV_NORMAL;
     printf("careful bot by level: easy %d/%d  normal %d/%d  hard %d/%d\n", easy, n, careful, n, hard, n);
     int steps_ok = easy >= n * 6 / 10 && easy > careful && careful > hard;
+    /* 日本語で、全画面を描きながら遊んでも、翻訳の抜けは出ない */
+    lang_missing_reset();
+    test_lang = LANG_JA;
+    for (unsigned s = 1; s <= 12; s++) run(s, 1, 30 * 900, 0);
+    test_lang = LANG_EN;
+    int ja_missing = lang_missing_count();
+    if (ja_missing) printf("japanese: missing translation, e.g. %s\n", lang_missing_last());
+    int ja_ok = ja_missing == 0;
 
     /* 何もしないとクリアできない */
     static Game g;
@@ -644,10 +680,11 @@ int main(void) {
     int scan_ok = test_long_scan();
     int striker_ok = test_striker();
     int save_ok = test_suspend_save();
+    int ja2_ok = test_japanese();
     int stats_ok = test_stats();
     int feat_ok = test_features();
     int medic_ok = test_medic();
     int chal_ok = test_challenge();
     int story_ok = test_story();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && feat_ok && medic_ok && chal_ok && story_ok) ? 0 : 1;
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && ja_ok && ja2_ok && feat_ok && medic_ok && chal_ok && story_ok) ? 0 : 1;
 }

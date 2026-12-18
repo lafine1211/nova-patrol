@@ -26,6 +26,14 @@ install -m 0755 "$WORK/nova-patrol-arm64" "$PKG/usr/bin/$NAME"
 install -d "$PKG/usr/share/nova-patrol/sounds"
 for f in "$ROOT"/assets/sounds/*.wav "$ROOT"/assets/voice/*.wav "$ROOT"/assets/music/*.wav; do install -m 0644 "$f" "$PKG/usr/share/nova-patrol/sounds/"; done
 install -m 0644 "$ROOT/assets/icon.png" "$PKG/usr/share/APPLaunch/share/images/$NAME.png"
+# ライセンス表記(Debian の copyright の形): このゲームは MIT、日本語の表示に美咲フォントを埋め込んでいる
+install -d "$PKG/usr/share/doc/$NAME"
+{
+  cat "$ROOT/LICENSE"
+  printf '\n----------------------------------------------------------------------\n\n'
+  cat "$ROOT/assets/font/misaki-LICENSE.txt"
+} > "$PKG/usr/share/doc/$NAME/copyright"
+chmod 0644 "$PKG/usr/share/doc/$NAME/copyright"
 cat > "$PKG/usr/share/APPLaunch/applications/$NAME.desktop" <<EOF
 [Desktop Entry]
 Type=Application

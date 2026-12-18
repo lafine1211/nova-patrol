@@ -1,0 +1,17 @@
+美咲フォント (Misaki Font)  Copyright (C) 2002-2021 Num Kadoma
+https://littlelimit.net/misaki.htm
+
+このゲームは、画面の日本語の表示に、美咲フォント(8x8 ドット)の、使う文字だけを埋め込んでいます
+(src/font_ja.h。tools/make_lang.py が、配布元の BDF から作ります)。
+This game embeds only the glyphs it needs from the Misaki font (8x8 dots) for Japanese text.
+
+----- 配布元のライセンス (misaki.txt より) -----
+
+ライセンス
+-------------------------------------------------------------------------------
+　These fonts are free softwares.
+　Unlimited permission is granted to use, copy, and distribute it, with or without modification, either commercially and noncommercially.
+　THESE FONTS ARE PROVIDED "AS IS" WITHOUT WARRANTY.
+
+　これらのフォントはフリー（自由な）ソフトウエアです。
+　あらゆる改変の有無に関わらず、また商業的な利用であっても、自由にご利用、複製、再配布することができますが、全て無保証とさせていただきます。

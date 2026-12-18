@@ -118,19 +118,62 @@ static const uint8_t *glyph(char ch) {
     }
 }
 
+/* 日本語: 美咲フォント(8x8)のうち、使う文字だけを font_ja.h に持つ。半角の英数字は、5x7 のまま */
+#include "font_ja.h"   /* FJ_N, FJ_CP[], FJ_BM[][8](tools/make_lang.py が作る) */
+
+/* UTF-8 を 1 文字読む。読んだバイト数を返す */
+static int utf8_next(const char *s, unsigned *cp) {
+    unsigned char c = (unsigned char)s[0];
+    if (c < 0x80) { *cp = c; return 1; }
+    if ((c & 0xE0) == 0xC0 && (s[1] & 0xC0) == 0x80) { *cp = ((c & 0x1Fu) << 6) | (s[1] & 0x3Fu); return 2; }
+    if ((c & 0xF0) == 0xE0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80) {
+        *cp = ((c & 0x0Fu) << 12) | ((s[1] & 0x3Fu) << 6) | (s[2] & 0x3Fu);
+        return 3;
+    }
+    *cp = '?';
+    return 1;
+}
+
+static const uint8_t *ja_glyph(unsigned cp) {
+    int lo = 0, hi = FJ_N - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (FJ_CP[mid] == cp) return FJ_BM[mid];
+        if (FJ_CP[mid] < cp) lo = mid + 1; else hi = mid - 1;
+    }
+    return 0;
+}
+
 void gfx_text(Frame *f, const char *s, int x, int y, int scale, uint16_t c) {
-    for (; *s; s++, x += 6 * scale) {
-        const uint8_t *g = glyph(*s);
-        if (!g) continue;
-        for (int j = 0; j < 7; j++)
-            for (int i = 0; i < 5; i++)
-                if (g[j] & (0x10 >> i)) gfx_rect(f, x + i * scale, y + j * scale, scale, scale, c);
+    while (*s) {
+        unsigned cp;
+        s += utf8_next(s, &cp);
+        if (cp < 0x80) {
+            const uint8_t *g = glyph((char)cp);
+            if (g)
+                for (int j = 0; j < 7; j++)
+                    for (int i = 0; i < 5; i++)
+                        if (g[j] & (0x10 >> i)) gfx_rect(f, x + i * scale, y + j * scale, scale, scale, c);
+            x += 6 * scale;
+        } else {
+            const uint8_t *g = ja_glyph(cp);
+            if (g)
+                for (int j = 0; j < 8; j++)
+                    for (int i = 0; i < 8; i++)
+                        if (g[j] & (0x80 >> i)) gfx_rect(f, x + i * scale, y + j * scale, scale, scale, c);
+            x += 8 * scale;
+        }
     }
 }
 
 int gfx_text_width(const char *s, int scale) {
-    int n = (int)strlen(s);
-    return n ? (n * 6 - 1) * scale : 0;
+    int w = 0;
+    while (*s) {
+        unsigned cp;
+        s += utf8_next(s, &cp);
+        w += cp < 0x80 ? 6 : 8;
+    }
+    return w ? (w - 1) * scale : 0;
 }
 
 void gfx_text_center(Frame *f, const char *s, int cx, int y, int scale, uint16_t c) {

@@ -2,6 +2,7 @@
 #include "platform.h"
 #include "record.h"
 #include <stdlib.h>
+#include "lang.h"
 #include <string.h>
 #include <time.h>
 
@@ -30,6 +31,12 @@ static void save_now(void) {
 int main(void) {
     if (pf_init() != 0) return 1;
     game_init(&game, (unsigned)pf_ms() | 1u);
+    {   /* 初めての表示言語: 環境の言語が日本語なら日本語。記録があれば、その言語 */
+        const char *loc = getenv("LC_ALL");
+        if (!loc || !*loc) loc = getenv("LC_MESSAGES");
+        if (!loc || !*loc) loc = getenv("LANG");
+        if (loc && loc[0] == 'j' && loc[1] == 'a') game.lang = LANG_JA;
+    }
     {
         int rv[RECORD_N];
         memset(rv, 0, sizeof rv);

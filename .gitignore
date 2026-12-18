@@ -4,3 +4,5 @@ nova-patrol
 nova-patrol-sim
 sim_test
 *.ppm
+__pycache__/
+*.pyc
