@@ -33,6 +33,7 @@ int main(void) {
     }
     unsigned prev = 0, next = pf_ms();
     int day_tick = 0;
+    unsigned last_ckpt = 0;
     const unsigned step = 1000 / TICKS_PER_SEC;
     for (;;) {
         PfIn pin;
@@ -57,7 +58,11 @@ int main(void) {
             game.want_load = 0;
         }
         if (game.save_clear) { save_delete(); game.can_continue = 0; game.save_clear = 0; }   /* 勝ち負けが決まった */
-        if (game.ckpt) { save_now(); game.ckpt = 0; }                                         /* 銀河マップに戻った */
+        if (game.ckpt) {   /* 銀河マップに戻った。カードの書き込みを減らすため、60 秒に 1 回まで(終了時の保存は必ず行う) */
+            unsigned t = pf_ms();
+            if (!last_ckpt || t - last_ckpt >= 60000u) { save_now(); last_ckpt = t | 1u; }
+            game.ckpt = 0;
+        }
         if (game.rec_dirty) {
             int rv[RECORD_N];
             game_record_get(&game, rv);

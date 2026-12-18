@@ -364,6 +364,15 @@ static int test_suspend_save(void) {
     int c = b && h.state == ST_MAP && h.days == 17 && h.energy == 123 && h.upg == (UP_SHIELD | UP_ENGINE) && h.wrecks == 1 && h.kills == 4
             && !memcmp(h.gal_n, g.gal_n, sizeof h.gal_n) && h.gal_id == g.gal_id && h.lvl == LV_HARD;
     int d = h.mute == 1 && h.rec_best[LV_NORMAL] == 4321 && h.today == 20261220 && !h.quit && !h.can_continue;   /* 設定と記録は、いまのまま */
+    /* 保存から続けた遊びも、勝てば記録に入る */
+    {
+        static Game r; r = h;
+        int clear0 = r.rec_clear[r.lvl], starts0 = r.rs.streak;
+        memset(r.gal_n, 0, sizeof r.gal_n); memset(r.en, 0, sizeof r.en);
+        r.state = ST_PLAY; r.win_t = 100; r.autop = 0; r.demo = 0;
+        feed(&r, "", 0, 1);
+        d = d && r.state == ST_WIN && r.rec_clear[r.lvl] == clear0 + 1 && r.rs.streak == starts0 + 1 && r.rec_dirty;
+    }
     buf[100] ^= 0x5a;                                     /* こわれた保存は読まない */
     int e = !game_restore(&h, buf, n) && !game_snapshot_info(buf, n, &days, &enemies, &lvl);
     buf[100] ^= 0x5a;
