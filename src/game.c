@@ -91,7 +91,7 @@ int game_restore(Game *g, const void *in, size_t n) {
     memcpy(g->rec_best, keep.rec_best, sizeof g->rec_best);
     memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
     memcpy(g->rec_clear, keep.rec_clear, sizeof g->rec_clear);
-    g->rec_starts = keep.rec_starts; g->rec_daily_ymd = keep.rec_daily_ymd; g->rec_daily_best = keep.rec_daily_best; g->rec_dirty = keep.rec_dirty;
+    g->rec_starts = keep.rec_starts; g->rec_daily_ymd = keep.rec_daily_ymd; g->rec_daily_best = keep.rec_daily_best; g->rec_dirty = keep.rec_dirty; g->rs = keep.rs;
     g->lvl = s->g.lvl;   /* 続きは、保存したときの難易度で */
     g->can_continue = 0; g->want_load = 0; g->nsfx = 0; g->quit = 0;
     return 1;
@@ -131,7 +131,12 @@ int game_score(const Game *g) { return raw_score(g) * LV_SCORE_PCT[g->lvl] / 100
 void game_record_get(const Game *g, int *v) {
     for (int i = 0; i < LV_COUNT; i++) { v[i * 3] = g->rec_best[i]; v[i * 3 + 1] = g->rec_rank[i]; v[i * 3 + 2] = g->rec_clear[i]; }
     v[LV_COUNT * 3] = g->rec_starts; v[LV_COUNT * 3 + 1] = g->rec_daily_ymd; v[LV_COUNT * 3 + 2] = g->rec_daily_best;
+    int k = RECORD_N_OLD;
+    for (int i = 0; i < LV_COUNT; i++) { v[k++] = g->rs.lose[i]; v[k++] = g->rs.dbest[i]; v[k++] = g->rs.dsum[i]; }
+    for (int i = 0; i < 5; i++) v[k++] = g->rs.medal[i];
+    v[k++] = g->rs.kills; v[k++] = g->rs.warbirds; v[k++] = g->rs.saved; v[k++] = g->rs.streak; v[k++] = g->rs.sbest;
 }
+static int nn_(int x) { return x < 0 ? 0 : x; }   /* 負の値は 0 にする。引数は 1 回だけ評価される */
 void game_record_set(Game *g, const int *v) {
     for (int i = 0; i < LV_COUNT; i++) {
         g->rec_best[i] = v[i * 3] < 0 ? 0 : v[i * 3];
@@ -141,6 +146,10 @@ void game_record_set(Game *g, const int *v) {
     g->rec_starts = v[LV_COUNT * 3] < 0 ? 0 : v[LV_COUNT * 3];
     g->rec_daily_ymd = v[LV_COUNT * 3 + 1] < 0 ? 0 : v[LV_COUNT * 3 + 1];
     g->rec_daily_best = v[LV_COUNT * 3 + 2] < 0 ? 0 : v[LV_COUNT * 3 + 2];
+    int k = RECORD_N_OLD;
+    for (int i = 0; i < LV_COUNT; i++) { g->rs.lose[i] = nn_(v[k]); g->rs.dbest[i] = nn_(v[k + 1]); g->rs.dsum[i] = nn_(v[k + 2]); k += 3; }
+    for (int i = 0; i < 5; i++) g->rs.medal[i] = nn_(v[k++]);
+    g->rs.kills = nn_(v[k]); g->rs.warbirds = nn_(v[k + 1]); g->rs.saved = nn_(v[k + 2]); g->rs.streak = nn_(v[k + 3]); g->rs.sbest = nn_(v[k + 4]);
 }
 void game_set_today(Game *g, int ymd) { g->today = ymd; }
 /* 毎日の銀河の番号。同じ日は、誰が遊んでも同じ */
@@ -180,10 +189,25 @@ static void finish_win(Game *g) {
                 (g->energy >= 150 ? MD_FRUGAL : 0);
     if (g->demo || g->autop) return;   /* 自動で遊んだ分は記録しない */
     g->rec_clear[g->lvl]++;
+    g->rs.dsum[g->lvl] += g->days;
+    if (g->days > g->rs.dbest[g->lvl]) g->rs.dbest[g->lvl] = g->days;
+    for (int m = 0; m < 5; m++) g->rs.medal[m] += (g->medals >> m) & 1;
+    g->rs.streak++;
+    if (g->rs.streak > g->rs.sbest) g->rs.sbest = g->rs.streak;
+    g->rs.kills += g->kills; g->rs.warbirds += g->boss_kills; g->rs.saved += g->saved;
     if (g->daily) {   /* 毎日の銀河は、その日のベストだけを残す */
         if (g->rec_daily_ymd != g->today) { g->rec_daily_ymd = g->today; g->rec_daily_best = 0; }
         if (g->score > g->rec_daily_best) { g->rec_daily_best = g->score; g->new_best = 1; }
     } else if (g->score > g->rec_best[g->lvl]) { g->rec_best[g->lvl] = g->score; g->rec_rank[g->lvl] = g->rank; g->new_best = 1; }
+    g->rec_dirty = 1;
+}
+
+/* 負けたとき、通算の成績に加える(自動で遊んだ分は入れない) */
+static void finish_lose(Game *g) {
+    if (g->tut || g->demo || g->autop) return;
+    g->rs.lose[g->lvl]++;
+    g->rs.streak = 0;
+    g->rs.kills += g->kills; g->rs.warbirds += g->boss_kills; g->rs.saved += g->saved;
     g->rec_dirty = 1;
 }
 
@@ -550,7 +574,7 @@ void game_init(Game *g, unsigned seed) {
     memcpy(g->rec_best, keep.rec_best, sizeof g->rec_best);
     memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
     memcpy(g->rec_clear, keep.rec_clear, sizeof g->rec_clear);
-    g->rec_dirty = keep.rec_dirty;
+    g->rec_dirty = keep.rec_dirty; g->rs = keep.rs;
     g->next_gal = keep.next_gal;
     g->can_continue = keep.can_continue; g->cont_days = keep.cont_days; g->cont_enemies = keep.cont_enemies; g->cont_lvl = keep.cont_lvl;
     g->today = keep.today; g->rec_starts = keep.rec_starts;
@@ -601,7 +625,7 @@ void game_new(Game *g) {
     g->days = game_start_days(g); g->energy = MAX_ENERGY; g->hull = 100; g->shield = 100; g->torps = 6;
     g->cx = g->gx; g->cy = g->gy; g->cur = start;
     g->kills = 0;
-    g->wrecks = g->saved = g->bases_lost = g->refills = 0; g->min_hull = 100; g->boss_t = 0;
+    g->wrecks = g->saved = g->bases_lost = g->refills = g->boss_kills = 0; g->min_hull = 100; g->boss_t = 0;
     g->score = g->rank = g->medals = g->new_best = 0;
     g->toast_t = 0; g->upg = 0; g->ref_sel = 0;
     g->rng = run_rng * 1664525u + 1013904223u;   /* 以後の戦闘やイベントは、遊びごとに変わる */
@@ -676,7 +700,7 @@ static void apply_hit(Game *g, int idx, int dmg, int kind) {
     if (e->hp <= 0) {
         e->alive = 0; g->kills++;
         sfx(g, SFX_EXPLODE);
-        if (e->heavy) { g->boss_t = 100; vox(g, VOX_WARBIRD, 1); }
+        if (e->heavy) { g->boss_t = 100; g->boss_kills++; vox(g, VOX_WARBIRD, 1); }
         else vox(g, VOX_DESTROYED, 0);
         burst(g, e->p, e->heavy ? 60 : 30, RGB(255, 220, 90), RGB(255, 90, 40));
         snprintf(m, sizeof m, "%s %d DESTROYED", e->heavy ? "WARBIRD" : "RAIDER", idx + 1);
@@ -1189,6 +1213,7 @@ static void update_core(Game *g, const Input *in) {
                 int ch = toupper((unsigned char)in->text[i]);
                 if (ch == 'F') up = 1;
                 if (ch == 'X') down = 1;
+                if (ch == 'R') { g->state = ST_STATS; sfx(g, SFX_SELECT); }   /* 記録 */
                 if (ch == 'Z') { g->lvl = (g->lvl + LV_COUNT - 1) % LV_COUNT; sfx(g, SFX_MOVE); }
                 if (ch == 'C') { g->lvl = (g->lvl + 1) % LV_COUNT; sfx(g, SFX_MOVE); }
             }
@@ -1208,6 +1233,10 @@ static void update_core(Game *g, const Input *in) {
             g->mute = keep; sfx(g, SFX_SELECT);
         }
         else if (in->pressed & IN_ESC) g->quit = 1;
+        break;
+    case ST_STATS:
+        g->tick++;
+        if (in->pressed & (IN_OK | IN_ESC | IN_BACK)) { g->state = ST_TITLE; sfx(g, SFX_SELECT); }
         break;
     case ST_BRIEF:
         g->tick++;
@@ -1349,7 +1378,7 @@ void game_update(Game *g, const Input *in) {
     if ((g->state == ST_WIN || g->state == ST_LOSE) && before != g->state) g->save_clear = 1;
     if (g->state != before) {
         if (g->state == ST_WIN) { finish_win(g); sfx(g, SFX_WIN); vox(g, VOX_COMPLETE, 1); }
-        else if (g->state == ST_LOSE) { sfx(g, SFX_LOSE); vox(g, VOX_FAILED, 1); }
+        else if (g->state == ST_LOSE) { finish_lose(g); sfx(g, SFX_LOSE); vox(g, VOX_FAILED, 1); }
     }
     if ((g->state == ST_MAP || g->state == ST_PLAY) && !g->tut) {   /* エネルギーが減ったら一度だけ知らせる */
         if (g->energy < 50 && !g->vox_low) { g->vox_low = 1; vox(g, VOX_LOW_ENERGY, 0); }
@@ -1876,7 +1905,44 @@ static void draw_result(const Game *g, Frame *f, int win) {
     }
 }
 
+/* 記録の画面: 難易度ごとの成績と、通算 */
+static void draw_stats(const Game *g, Frame *f) {
+    char b[64];
+    gfx_rect(f, 0, 0, SCR_W, SCR_H, RGB(8, 12, 28));
+    gfx_frame_rect(f, 4, 2, SCR_W - 8, SCR_H - 4, RGB(110, 140, 220));
+    gfx_text_center(f, "RECORDS", CX, 8, 2, RGB(255, 245, 160));
+    gfx_text(f, "LEVEL", 12, 30, 1, RGB(150, 170, 220));
+    gfx_text(f, "WON", 62, 30, 1, RGB(150, 170, 220));
+    gfx_text(f, "RATE", 104, 30, 1, RGB(150, 170, 220));
+    gfx_text(f, "BEST", 146, 30, 1, RGB(150, 170, 220));
+    gfx_text(f, "DAYS LEFT MAX/AVG", 208, 30, 1, RGB(150, 170, 220));
+    static const uint16_t LVCOL[LV_COUNT] = {RGB(120, 230, 150), RGB(255, 230, 120), RGB(255, 120, 110)};
+    for (int i = 0; i < LV_COUNT; i++) {
+        int y = 42 + i * 12, won = g->rec_clear[i], played = won + g->rs.lose[i];
+        gfx_text(f, game_level_name(i), 12, y, 1, LVCOL[i]);
+        snprintf(b, sizeof b, "%d/%d", won, played);
+        gfx_text(f, b, 62, y, 1, RGB(215, 225, 245));
+        if (played > 0) snprintf(b, sizeof b, "%d%%", won * 100 / played); else snprintf(b, sizeof b, "-");
+        gfx_text(f, b, 104, y, 1, RGB(215, 225, 245));
+        if (g->rec_best[i] > 0) snprintf(b, sizeof b, "%s %d", game_rank_name(g->rec_rank[i]), g->rec_best[i]); else snprintf(b, sizeof b, "-");
+        gfx_text(f, b, 146, y, 1, RGB(215, 225, 245));
+        if (won > 0) { int a10 = g->rs.dsum[i] * 10 / won; snprintf(b, sizeof b, "%d / %d.%d", g->rs.dbest[i], a10 / 10, a10 % 10); } else snprintf(b, sizeof b, "-");
+        gfx_text(f, b, 208, y, 1, RGB(215, 225, 245));
+    }
+    snprintf(b, sizeof b, "RAIDERS %d   WARBIRDS %d   BASES SAVED %d", g->rs.kills, g->rs.warbirds, g->rs.saved);
+    gfx_text_center(f, b, CX, 84, 1, RGB(200, 220, 255));
+    snprintf(b, sizeof b, "WIN STREAK %d   BEST STREAK %d   GAMES %d", g->rs.streak, g->rs.sbest, g->rec_starts);
+    gfx_text_center(f, b, CX, 96, 1, RGB(200, 220, 255));
+    gfx_text_center(f, "MEDALS EARNED", CX, 112, 1, RGB(255, 230, 90));
+    snprintf(b, sizeof b, "SWIFT %d   UNBROKEN %d   BASE GUARD %d", g->rs.medal[0], g->rs.medal[1], g->rs.medal[2]);
+    gfx_text_center(f, b, CX, 124, 1, RGB(255, 230, 90));
+    snprintf(b, sizeof b, "IRON HULL %d   FRUGAL %d", g->rs.medal[3], g->rs.medal[4]);
+    gfx_text_center(f, b, CX, 135, 1, RGB(255, 230, 90));
+    gfx_text_center(f, "ENTER: BACK", CX, 153, 1, RGB(255, 210, 120));
+}
+
 void game_render(const Game *g, Frame *f) {
+    if (g->state == ST_STATS) { draw_stats(g, f); return; }
     if (g->state == ST_TITLE) {
         Game t = *g;
         t.yaw = g->tick * 0.006f; t.pitch = sinf(g->tick * 0.01f) * 0.2f; t.has_base = 0;
@@ -1884,7 +1950,6 @@ void game_render(const Game *g, Frame *f) {
         draw_world(&t, f, 0);
         gfx_rect(f, 0, VIEW_H, SCR_W, SCR_H - VIEW_H, RGB(14, 16, 26));
         gfx_rect(f, 0, VIEW_H, SCR_W, 1, RGB(70, 90, 140));
-        gfx_text_center(f, "F/X:SELECT  Z/C:LEVEL  ENTER:GO  ESC:QUIT", CX, 153, 1, RGB(170, 190, 230));
         gfx_text_center(f, "NOVA PATROL", CX, 20, 3, RGB(130, 200, 255));
         gfx_text_center(f, "GALAXY PATROL IN 3D", CX, 46, 1, RGB(200, 210, 240));
         static const char *const ITEMS[5] = {"CONTINUE", "START GAME", "DAILY GALAXY", "TUTORIAL", "AUTOPLAY DEMO"};
@@ -1911,7 +1976,7 @@ void game_render(const Game *g, Frame *f) {
             else snprintf(dm, sizeof dm, "CLEAR THE GALAXY IN %d DAYS", game_start_days(g));
             gfx_text_center(f, dm, CX, n == 5 ? 126 : 124, 1, RGB(120, 140, 185));
         }
-        gfx_text_center(f, "F/X:SELECT  Z/C:LEVEL  ENTER:GO  ESC:QUIT", CX, 153, 1, RGB(170, 190, 230));
+        gfx_text_center(f, "F/X:SELECT Z/C:LEVEL R:RECORDS ENTER:GO ESC:QUIT", CX, 153, 1, RGB(170, 190, 230));
         return;
     }
     int under = g->state == ST_PAUSE ? g->prev_state : g->state;

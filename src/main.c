@@ -20,7 +20,8 @@ int main(void) {
     game_init(&game, (unsigned)pf_ms() | 1u);
     {
         int rv[RECORD_N];
-        if (rec_load(rv, RECORD_N) == RECORD_N) game_record_set(&game, rv);
+        memset(rv, 0, sizeof rv);
+        if (rec_load(rv, RECORD_N) >= RECORD_N_OLD) game_record_set(&game, rv);   /* 古い保存は、足りない分を 0 として読む */
     }
     snap = malloc(game_snapshot_size());
     if (snap) {   /* 続きがあれば、タイトルの先頭に CONTINUE を出す。読めない保存は捨てる */

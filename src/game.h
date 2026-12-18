@@ -48,7 +48,7 @@ enum { SFX_NONE, SFX_MOVE, SFX_SELECT, SFX_ERROR, SFX_PHASER, SFX_TORPEDO, SFX_H
        VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY, VOX_WARBIRD, VOX_LOCK_ON,
        SFX_COUNT };
 
-enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF, ST_REFIT };
+enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF, ST_REFIT, ST_STATS };
 
 /* 基地での艦の強化(1 つにつき、基地の在庫 1 と 1 日。それぞれ 1 回だけ) */
 enum { UP_PHASER = 1, UP_SHIELD = 2, UP_ARMOR = 4, UP_TORP = 8, UP_ENGINE = 16, UP_ALL = 31 };
@@ -62,6 +62,13 @@ typedef struct { float x, y, z; } V3;
 typedef struct { V3 p; float yaw, pitch, ay, ap, rng, goal; int hp, maxhp, heavy, cd, alive, flash, dir, dirt, chg, var, lk; } Enemy;   /* chg: 1=ボスの溜め 2=ストライカーの狙い。lk: 前の狙いからの経過ターン */
 typedef struct { V3 p, v; int life, dmg; } Bolt;
 typedef struct { V3 p, v; int life; unsigned short col; } Part;
+
+/* 通算の成績(記録画面に出る)。保存するのは端末側 */
+typedef struct {
+    int lose[LV_COUNT], dbest[LV_COUNT], dsum[LV_COUNT];   /* 負け数、勝ちでの最大の残り日数、残り日数の合計 */
+    int medal[5];                                         /* 勲章の獲得数 */
+    int kills, warbirds, saved, streak, sbest;            /* 撃破数、旗艦の撃破数、守った基地、連勝(いま・最高) */
+} RecStats;
 
 typedef struct {
     int state, prev_state, tick, speed, assist, quit;
@@ -92,6 +99,8 @@ typedef struct {
     int gal_id, next_gal;   /* 銀河の番号(同じ番号は同じ配置)、次に使う番号(0 なら新しい銀河) */
     int lvl, lvl_set, rec_best[LV_COUNT], rec_rank[LV_COUNT], rec_clear[LV_COUNT], rec_dirty;
     /* 1 回の遊びの成績 */
+    RecStats rs;
+    int boss_kills;     /* この遊びで倒した旗艦 */
     int wrecks, saved, bases_lost, refills, min_hull, boss_t, score, rank, medals, new_best;
     int can_continue, cont_days, cont_enemies, cont_lvl, want_load, ckpt, save_clear;   /* 途中保存: 続きがあるか、その要約、読み込みの要求、保存の合図、消す合図 */
     int upg, ref_sel;   /* 強化の済み、強化画面のカーソル */
@@ -124,7 +133,8 @@ int game_score(const Game *g);            /* 勝ったときの点数(難易度�
 int game_rank_of(int raw, int lvl);                /* 倍率をかける前の点数から */
 void game_record_get(const Game *g, int *v);    /* 記録 -> 保存用の数列(RECORD_N 個) */
 void game_record_set(Game *g, const int *v);
-#define RECORD_N (LV_COUNT * 3 + 3)
+#define RECORD_N_OLD (LV_COUNT * 3 + 3)   /* 古い保存の個数。足りない分は 0 として読む */
+#define RECORD_N (RECORD_N_OLD + LV_COUNT * 3 + 5 + 5)
 /* 途中保存。ゲームの状態をそのまま取り出す(ファイルの読み書きは端末側) */
 size_t game_snapshot_size(void);
 void game_snapshot(const Game *g, void *out);

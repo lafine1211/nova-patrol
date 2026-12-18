@@ -387,6 +387,40 @@ static int test_suspend_save(void) {
     return a && c && d && e && f && i && j && k && l;
 }
 
+static int test_stats(void) {
+    static Game g, h;
+    game_init(&g, 91);
+    feed(&g, "R", 0, 0); int a = g.state == ST_STATS;                 /* タイトルで R: 記録 */
+    feed(&g, "", IN_OK, 0); int b = g.state == ST_TITLE;
+    /* 勝つと、勝ち数・残り日数・勲章・撃破・連勝が加わる */
+    for (int round = 0; round < 2; round++) {
+        game_init(&g, 100 + round); game_new(&g);
+        memset(g.gal_n, 0, sizeof g.gal_n); memset(g.en, 0, sizeof g.en);
+        g.state = ST_PLAY; g.win_t = 100; g.days = 9 + round * 5; g.hull = 80; g.kills = 10; g.boss_kills = 1; g.saved = 1;
+        feed(&g, "", 0, 1);
+    }
+    int c = g.state == ST_WIN && g.rec_clear[g.lvl] == 2 && g.rs.streak == 2 && g.rs.sbest == 2 && g.rs.kills == 20 && g.rs.warbirds == 2
+            && g.rs.saved == 2 && g.rs.dbest[g.lvl] == 14 && g.rs.dsum[g.lvl] == 9 + 14 && g.rs.medal[2] >= 0;
+    /* 負けると、負け数が増えて連勝が切れる(時間切れ) */
+    int lv = g.lvl, lose0 = g.rs.lose[lv];
+    g.gal_n[7] = 2; g.cur = 7; g.days = 0; g.kills = 3; g.state = ST_WARP; g.warp_t = 1;
+    feed(&g, "", 0, 2);
+    int d = g.state == ST_LOSE && g.rs.lose[lv] == lose0 + 1 && g.rs.streak == 0 && g.rs.sbest == 2 && g.rs.kills == 23;
+    /* 記録の往復と、古い形式(12 個)の読み込み */
+    int rv[RECORD_N], old[RECORD_N];
+    memset(old, 0, sizeof old);
+    game_init(&h, 5);
+    game_record_get(&g, rv);
+    game_record_set(&h, rv);
+    int e = memcmp(&h.rs, &g.rs, sizeof h.rs) == 0 && h.rec_clear[g.lvl] == g.rec_clear[g.lvl];
+    for (int k = 0; k < RECORD_N_OLD; k++) old[k] = rv[k];
+    game_init(&h, 6); game_record_set(&h, old);
+    int f = h.rs.kills == 0 && h.rec_clear[g.lvl] == g.rec_clear[g.lvl];   /* 古い記録は、新しい項目が 0 */
+    printf("stats: %s\n", a && b && c && d && e && f ? "ok" : "NG");
+    if (!(a && b && c && d && e && f)) printf("  flags a%d b%d c%d d%d e%d f%d  state=%d clear=%d streak=%d sbest=%d kills=%d wb=%d saved=%d dbest=%d dsum=%d lvl=%d\n", a, b, c, d, e, f, g.state, g.rec_clear[g.lvl], g.rs.streak, g.rs.sbest, g.rs.kills, g.rs.warbirds, g.rs.saved, g.rs.dbest[g.lvl], g.rs.dsum[g.lvl], g.lvl);
+    return a && b && c && d && e && f;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -438,5 +472,6 @@ int main(void) {
     int scan_ok = test_long_scan();
     int striker_ok = test_striker();
     int save_ok = test_suspend_save();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok) ? 0 : 1;
+    int stats_ok = test_stats();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok) ? 0 : 1;
 }

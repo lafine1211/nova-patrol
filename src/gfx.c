@@ -89,6 +89,7 @@ static const uint8_t *glyph(char ch) {
     static const uint8_t ques[7] = {0x0E, 0x11, 0x01, 0x02, 0x04, 0, 0x04};
     static const uint8_t slash[7] = {0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10};
     static const uint8_t plus[7] = {0, 4, 4, 0x1F, 4, 4, 0};
+    static const uint8_t percent[7] = {0x19, 0x19, 0x02, 0x04, 0x08, 0x13, 0x13};
     static const uint8_t gt[7] = {0x10, 0x08, 0x04, 0x02, 0x04, 0x08, 0x10};
     static const uint8_t lt[7] = {0x01, 0x02, 0x04, 0x08, 0x04, 0x02, 0x01};
     static const uint8_t comma[7] = {0, 0, 0, 0, 0x0C, 0x04, 0x08};
@@ -106,6 +107,7 @@ static const uint8_t *glyph(char ch) {
     case '?': return ques;
     case '/': return slash;
     case '+': return plus;
+    case '%': return percent;
     case '>': return gt;
     case '<': return lt;
     case ',': return comma;
