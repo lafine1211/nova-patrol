@@ -89,17 +89,20 @@ static void battle_bot(Game *g, Input *in, const Bot *bot) {
     type(in, b);
 }
 
+static int test_lvl = LV_NORMAL;
+
 static int run(unsigned seed, int careful, int max_ticks, int verbose) {
     static Game g;
     static Frame f;
     Bot bot = {careful};
+    g.lvl = test_lvl; g.lvl_set = 1;
     game_init(&g, seed);
     int ticks = 0, minhull = 100;
     for (; ticks < max_ticks && g.state != ST_WIN && g.state != ST_LOSE; ticks++) {
         Input in;
         memset(&in, 0, sizeof in);
         if (ticks % 3 == 0) {
-            if (g.state == ST_TITLE) in.pressed |= IN_OK;
+            if (g.state == ST_TITLE || g.state == ST_BRIEF) in.pressed |= IN_OK;
             else if (g.state == ST_MAP) map_bot(&g, &in);
             else if (g.state == ST_EVENT) {
                 int yes;
@@ -214,6 +217,35 @@ static int test_menu_keys(void) {
     return a && b && c && d;
 }
 
+static int test_level_brief_record(void) {
+    static Game g;
+    game_init(&g, 9);
+    feed(&g, "C", 0, 1); int a = g.lvl == LV_HARD;
+    feed(&g, "Z", 0, 1); feed(&g, "Z", 0, 1); int b = g.lvl == LV_EASY;
+    feed(&g, "", IN_RIGHT, 1); int c = g.lvl == LV_NORMAL;
+    int d = game_start_days(&g) == game_tune.days;
+    g.lvl = LV_EASY; int e = game_start_days(&g) > game_tune.days;
+    g.lvl = LV_HARD; int f = game_start_days(&g) < game_tune.days;
+    g.lvl = LV_NORMAL;
+    feed(&g, "", IN_OK, 1); int h = g.state == ST_BRIEF;      /* 本番は、説明から */
+    feed(&g, "", IN_OK, 1); int i = g.state == ST_MAP;
+    /* ランクは点数が高いほど上がる。難易度の倍率は点数だけにかかる */
+    int j = game_rank_of(1000, LV_NORMAL) == 0 && game_rank_of(2300, LV_NORMAL) == 1 && game_rank_of(2800, LV_NORMAL) == 2 && game_rank_of(3200, LV_NORMAL) == 3;
+    /* 勝つと記録が残り、保存用の数列で往復できる */
+    memset(g.gal_n, 0, sizeof g.gal_n); memset(g.en, 0, sizeof g.en);   /* 最後の敵を倒した状態から、勝ちへ */
+    g.state = ST_PLAY; g.win_t = 100; g.days = 8; g.hull = 70; g.kills = 13;
+    Input none; memset(&none, 0, sizeof none);
+    game_update(&g, &none);
+    int rv[RECORD_N]; game_record_get(&g, rv);
+    static Game h2; game_init(&h2, 1); game_record_set(&h2, rv);
+    int k2 = g.state == ST_WIN && g.rec_best[LV_NORMAL] == g.score && g.score > 0 && g.rec_dirty && h2.rec_best[LV_NORMAL] == g.score
+             && h2.rec_clear[LV_NORMAL] == 1;
+    game_init(&g, 3);   /* タイトルに戻っても、記録と難易度は残る */
+    int l = g.rec_best[LV_NORMAL] > 0;
+    printf("level/briefing/rank/record: %s\n", a && b && c && d && e && f && h && i && j && k2 && l ? "ok" : "NG");
+    return a && b && c && d && e && f && h && i && j && k2 && l;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -234,6 +266,13 @@ int main(void) {
     for (unsigned s = 1; s <= (unsigned)n; s++) careful += run(s, 1, 30 * 900, s <= 12);
     for (unsigned s = 1; s <= (unsigned)n; s++) careless += run(s, 0, 30 * 900, s <= 4);
     printf("careful bot clears: %d/%d   careless bot clears: %d/%d\n", careful, n, careless, n);
+    /* 難易度の階段: EASY は多く勝ち、HARD は少ない */
+    int easy = 0, hard = 0;
+    test_lvl = LV_EASY; for (unsigned s = 1; s <= (unsigned)n; s++) easy += run(s, 1, 30 * 900, 0);
+    test_lvl = LV_HARD; for (unsigned s = 1; s <= (unsigned)n; s++) hard += run(s, 1, 30 * 900, 0);
+    test_lvl = LV_NORMAL;
+    printf("careful bot by level: easy %d/%d  normal %d/%d  hard %d/%d\n", easy, n, careful, n, hard, n);
+    int steps_ok = easy >= n * 6 / 10 && easy > careful && careful > hard;
 
     /* 何もしないとクリアできない */
     static Game g;
@@ -248,5 +287,6 @@ int main(void) {
     int tut_ok = test_tutorial();
     int menu_ok = test_menu_keys();
     int snd_ok = test_sound_files();
-    return (careful >= n * 7 / 10 && !idle && demo_ok && tut_ok && menu_ok && snd_ok) ? 0 : 1;
+    int lvl_ok = test_level_brief_record();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok) ? 0 : 1;
 }

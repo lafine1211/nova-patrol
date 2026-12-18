@@ -9,9 +9,24 @@
 #define MAX_PART 120
 #define N_STARS 140
 #define GN 6              /* 銀河は GN x GN の宙域 */
-#define START_DAYS 30
 #define MAX_ENERGY 300
 #define MAX_TORPS 8
+
+/* ゲームバランスの調整表(初期値は game.c)。試験が書き換えて、数値の影響を測れる */
+typedef struct {
+    int days;                                   /* 期限(日) */
+    int raider_dmg, heavy_dmg, charge_dmg;      /* 敵の弾の威力 */
+    int hit_near, hit_far, hit_near_evade, hit_far_evade;   /* 命中率(%) */
+    int phaser_x10;                             /* フェイザーの威力の倍率(10 倍) */
+    int shield_cost_x10;                        /* シールド 1 点あたりのエネルギー(10 倍。10 で等倍) */
+    int dc_cost, dc_heal;                       /* ダメコン */
+    int stock_base, stock_start, stock_max;     /* 基地の補給の在庫 */
+    int event_unknown_pct, event_known_pct;     /* イベントが起きる確率(%)。調べていない宙域 / 調べ済みの宙域 */
+    int siege_pct, siege_days, reinforce_every; /* 基地の包囲、増援の間隔(日) */
+    int raider_hp, heavy_hp;
+    int warp_energy, wreck_days, wreck_hull;                            /* ワープ 1 マスのエネルギー */
+} Tune;
+extern Tune game_tune;
 
 enum {
     IN_UP = 1, IN_DOWN = 2, IN_LEFT = 4, IN_RIGHT = 8, IN_OK = 16, IN_ESC = 32,
@@ -25,10 +40,15 @@ enum { SFX_NONE, SFX_MOVE, SFX_SELECT, SFX_ERROR, SFX_PHASER, SFX_TORPEDO, SFX_H
        SFX_SHIELD_HIT, SFX_HULL_HIT, SFX_SHIELD_UP, SFX_EVADE, SFX_WARP, SFX_ALERT, SFX_CLEAR, SFX_WIN, SFX_LOSE,
        /* 男性の英語音声(assets/voice) */
        VOX_RED_ALERT, VOX_TORPEDO, VOX_DESTROYED, VOX_SHIELDS_UP, VOX_EVADE, VOX_CHARGING, VOX_HULL_CRIT, VOX_LOW_ENERGY,
-       VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY,
+       VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY, VOX_WARBIRD,
        SFX_COUNT };
 
-enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT };
+enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF };
+
+/* 難易度。期限と敵の弾の威力が変わる */
+enum { LV_EASY, LV_NORMAL, LV_HARD, LV_COUNT };
+/* 勲章(終了画面に出る) */
+enum { MD_SWIFT = 1, MD_UNBROKEN = 2, MD_GUARD = 4, MD_IRON = 8, MD_FRUGAL = 16 };
 
 typedef struct { float x, y, z; } V3;
 typedef struct { V3 p; float yaw, pitch, ay, ap, rng, goal; int hp, maxhp, heavy, cd, alive, flash, dir, dirt, chg, var; } Enemy;
@@ -58,7 +78,11 @@ typedef struct {
     int menu, tut, autop, demo, last_cmd, end_t, ai_wait, ai_pos, ai_len;
     char ai_cmd[16];
     int mute, nsfx, clear_said, vox_cd, vox_hull, vox_low;
-    int ev_kind, ambush, ally_left;
+    int ev_kind, ambush, ally_left, arrive_unknown;
+    /* 難易度と記録(タイトルに戻っても残る) */
+    int lvl, lvl_set, rec_best[LV_COUNT], rec_rank[LV_COUNT], rec_clear[LV_COUNT], rec_dirty;
+    /* 1 回の遊びの成績 */
+    int wrecks, saved, bases_lost, refills, min_hull, boss_t, score, rank, medals, new_best;
     unsigned char gal_stock[GN * GN], gal_siege[GN * GN], gal_event[GN * GN];
     unsigned char sfx[8];
     /* 銀河(戦略) */
@@ -78,5 +102,13 @@ int game_take_sfx(Game *g);                 /* 鳴らす音の ID を 1 つ取�
 const char *game_sfx_name(int id);          /* ファイル名(拡張子なし) */
 int game_enemies_left(const Game *g);     /* 戦闘中の宙域の敵 */
 int game_enemies_total(const Game *g);    /* 銀河全体の敵 */
+int game_start_days(const Game *g);       /* 難易度を含めた期限 */
+const char *game_level_name(int lvl);
+const char *game_rank_name(int rank);     /* 0=C 1=B 2=A 3=S */
+int game_score(const Game *g);            /* 勝ったときの点数(難易度の倍率つき) */
+int game_rank_of(int raw, int lvl);                /* 倍率をかける前の点数から */
+void game_record_get(const Game *g, int *v);    /* 記録 -> 保存用の数列(RECORD_N 個) */
+void game_record_set(Game *g, const int *v);
+#define RECORD_N (LV_COUNT * 3)
 
 #endif

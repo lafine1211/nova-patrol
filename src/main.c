@@ -1,5 +1,6 @@
 #include "game.h"
 #include "platform.h"
+#include "record.h"
 #include <string.h>
 
 static Game game;
@@ -8,6 +9,10 @@ static Frame frame;
 int main(void) {
     if (pf_init() != 0) return 1;
     game_init(&game, (unsigned)pf_ms() | 1u);
+    {
+        int rv[RECORD_N];
+        if (rec_load(rv, RECORD_N) == RECORD_N) game_record_set(&game, rv);
+    }
     unsigned prev = 0, next = pf_ms();
     const unsigned step = 1000 / TICKS_PER_SEC;
     for (;;) {
@@ -21,6 +26,12 @@ int main(void) {
         memcpy(in.text, pin.text, sizeof in.text);
         prev = pin.held;
         game_update(&game, &in);
+        if (game.rec_dirty) {
+            int rv[RECORD_N];
+            game_record_get(&game, rv);
+            rec_save(rv, RECORD_N);
+            game.rec_dirty = 0;
+        }
         for (int id; (id = game_take_sfx(&game)) != 0;) pf_sound(game_sfx_name(id));
         if (game_wants_quit(&game)) break;
         game_render(&game, &frame);

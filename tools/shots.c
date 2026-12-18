@@ -41,6 +41,9 @@ int main(int argc, char **argv) {
     g.tick = 40;
     dump(&g, dir, "title");
 
+    step(&g, 1, "", IN_OK);                 /* ミッションの説明 */
+    step(&g, 20, "", 0);
+    dump(&g, dir, "brief");
     step(&g, 1, "", IN_OK);                 /* 銀河マップへ */
     step(&g, 40, "", 0);
     dump(&g, dir, "map1");
@@ -90,6 +93,7 @@ int main(int argc, char **argv) {
         static Game h;
         game_init(&h, 11);
         step(&h, 1, "", IN_OK);
+        step(&h, 1, "", IN_OK);
         int nx = h.gx > 0 ? h.gx - 1 : h.gx + 1;
         int idx = h.gy * GN + nx;
         h.gal_n[idx] = 3; h.gal_heavy[idx] = 0; h.gal_base[idx] = 0;
@@ -104,6 +108,7 @@ int main(int argc, char **argv) {
         static Game w;
         game_init(&w, 21);
         step(&w, 1, "", IN_OK);
+        step(&w, 1, "", IN_OK);
         int nx = w.gx > 0 ? w.gx - 1 : w.gx + 1;
         int idx = w.gy * GN + nx;
         w.gal_n[idx] = 3; w.gal_heavy[idx] = 1; w.gal_base[idx] = 0;
@@ -113,6 +118,15 @@ int main(int argc, char **argv) {
         for (int i = 0; i < MAX_EN; i++) if (w.en[i].alive) { w.en[i].rng = w.en[i].goal = 70; }
         step(&w, 50, "", 0);
         dump(&w, dir, "boss");
+    }
+    {   /* 勝ったときの画面(最後の敵を倒した状態から) */
+        static Game r;
+        game_init(&r, 8);
+        step(&r, 2, "", IN_OK);
+        memset(r.gal_n, 0, sizeof r.gal_n); memset(r.en, 0, sizeof r.en);
+        r.state = ST_PLAY; r.win_t = 100; r.days = 9; r.hull = 74; r.kills = 13; r.wrecks = 1; r.saved = 1; r.min_hull = 55; r.energy = 180;
+        step(&r, 22, "", 0);
+        dump(&r, dir, "result");
     }
     {   /* チュートリアル: カーソルを下の段に置いても、案内に隠れないこと */
         static Game u;
