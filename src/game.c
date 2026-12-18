@@ -1824,7 +1824,7 @@ static void hud(const Game *g, Frame *f) {
         char ct[160];
         challenge_text(g, ct, sizeof ct);
         int ly = cur_feat(g) != FT_NONE ? 77 : 67;
-        if (g->ch_state == CS_FAILED) gfx_text(f, T("BONUS FAILED"), 4, ly, 1, RGB(120, 90, 90));
+        if (g->ch_state == CS_FAILED) gfx_text(f, T("BONUS FAILED"), 4, ly, 1, RGB(170, 130, 130));
         else gfx_text(f, ct, 4, ly, 1, g->ch_state == CS_DONE ? RGB(120, 230, 150) : RGB(255, 225, 120));
     }
     /* 右: 敵の一覧 */
@@ -1850,11 +1850,11 @@ static void hud(const Game *g, Frame *f) {
     gfx_rect(f, 0, 125, SCR_W, 15, RGB(8, 10, 22));
     gfx_rect(f, 0, 125, SCR_W, 1, RGB(60, 90, 140));
     gfx_text(f, T("CMD>"), 4, 129, 1, RGB(110, 255, 170));
-    if (g->bphase) gfx_text(f, "...", 34, 129, 1, RGB(130, 140, 170));
+    if (g->bphase) gfx_text(f, "...", 34, 129, 1, RGB(180, 190, 220));
     else {
         gfx_text(f, g->cmd, 34, 129, 1, RGB(255, 255, 255));
         if ((g->tick / 8) % 2 == 0) gfx_rect(f, 34 + g->cmdlen * 6, 129, 5, 7, RGB(255, 255, 255));
-        if (g->cmdlen == 0) gfx_text(f, T("TYPE HELP"), 70, 129, 1, RGB(90, 105, 140));
+        if (g->cmdlen == 0) gfx_text(f, T("TYPE HELP"), 70, 129, 1, RGB(150, 165, 200));
     }
 }
 
@@ -1998,8 +1998,8 @@ static void render_map(const Game *g, Frame *f) {
         snprintf(b, sizeof b, T("%d DAYS LEFT. FREE IT NOW"), g->gal_siege[sg]);
         gfx_text(f, b, rx, 111, 1, RGB(255, 170, 150));
     } else {
-        gfx_text(f, T("BASE STOCK IS LIMITED. EACH"), rx, 103, 1, RGB(110, 130, 170));
-        gfx_text(f, T("REFILL USES ONE"), rx, 112, 1, RGB(110, 130, 170));
+        gfx_text(f, T("BASE STOCK IS LIMITED. EACH"), rx, 103, 1, RGB(160, 180, 220));
+        gfx_text(f, T("REFILL USES ONE"), rx, 112, 1, RGB(160, 180, 220));
     }
     if (g->msg_t > 0) gfx_text_center(f, g->msg, SCR_W / 2, 130, 1, RGB(255, 245, 160));
     if (!g->tut && g->gal_base[g->gy * GN + g->gx] && g->upg != UP_ALL && g->gal_stock[g->gy * GN + g->gx] >= game_tune.upg_stock)
@@ -2058,7 +2058,7 @@ static void draw_result(const Game *g, Frame *f, int win) {
         for (int i = 0; i < 5; i++) {
             int got = (g->medals >> i) & 1;
             snprintf(b, sizeof b, "%c %s", got ? '*' : '-', T(MN[i]));
-            gfx_text(f, b, 34, 96 + i * 10, 1, got ? RGB(255, 230, 90) : RGB(90, 105, 140));
+            gfx_text(f, b, 34, 96 + i * 10, 1, got ? RGB(255, 230, 90) : RGB(150, 165, 200));
         }
         { char ft[160]; snprintf(ft, sizeof ft, T("ENTER: TITLE   R: RETRY GALAXY %d"), g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
     } else {
@@ -2279,7 +2279,7 @@ void game_render(const Game *g, Frame *f) {
                 else snprintf(dm, sizeof dm, T("TODAY NO. %d   NOT PLAYED YET"), daily_id(ymd));
             } else if (g->rec_best[g->lvl] > 0) snprintf(dm, sizeof dm, T("BEST %s %d  CLEARS %d  GAMES %d"), game_rank_name(g->rec_rank[g->lvl]), g->rec_best[g->lvl], g->rec_clear[g->lvl], g->rec_starts);
             else snprintf(dm, sizeof dm, T("CLEAR THE GALAXY IN %d DAYS"), game_start_days(g));
-            gfx_text_center(f, dm, CX, n == 5 ? 126 : 124, 1, RGB(120, 140, 185));
+            gfx_text_center(f, dm, CX, n == 5 ? 126 : 124, 1, RGB(170, 190, 230));
         }
         gfx_text_center(f, T("F/X:MOVE Z/C:LEVEL R:RECS G:LANG ENTER:GO ESC:QUIT"), CX, 153, 1, RGB(170, 190, 230));
         return;

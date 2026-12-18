@@ -144,7 +144,7 @@ static const uint8_t *ja_glyph(unsigned cp) {
     return 0;
 }
 
-void gfx_text(Frame *f, const char *s, int x, int y, int scale, uint16_t c) {
+static void text_pass(Frame *f, const char *s, int x, int y, int scale, uint16_t c) {
     while (*s) {
         unsigned cp;
         s += utf8_next(s, &cp);
@@ -164,6 +164,14 @@ void gfx_text(Frame *f, const char *s, int x, int y, int scale, uint16_t c) {
             x += 8 * scale;
         }
     }
+}
+
+void gfx_text(Frame *f, const char *s, int x, int y, int scale, uint16_t c) {
+    if (scale == 1) {   /* 小さい文字は、黒い縁取りを付けて、背景から浮かせる */
+        text_pass(f, s, x + 1, y + 1, 1, 0);
+        text_pass(f, s, x + 1, y, 1, 0);
+    }
+    text_pass(f, s, x, y, scale, c);
 }
 
 int gfx_text_width(const char *s, int scale) {
