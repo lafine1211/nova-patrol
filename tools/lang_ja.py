@@ -234,6 +234,7 @@ JA = {
     'BASE GUARD': "基地防衛",
     'IRON HULL': "鉄壁",
     'FRUGAL': "節約",
+    'MEDALS': "勲章",
     'SW': "迅",
     'UN': "不",
     'BG': "基",

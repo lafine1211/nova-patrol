@@ -112,6 +112,7 @@ static const Tr TR_JA[] = {
     {"BASE STOCK IS LIMITED. EACH", "基地の在庫には限りがある。"},
     {"REFILL USES ONE", "補給 1 回で在庫を 1 使う"},
     {"U: STARBASE REFIT", "U：基地で艦を強化"},
+    {"MEDALS", "勲章"},
     {"MISSION BRIEFING", "作戦説明"},
     {"RAIDERS HAVE INVADED THE GALAXY.", "レイダーが銀河に侵入した。"},
     {"%d SHIPS IN %d SECTORS. A WARBIRD", "%d隻が%d宙域に展開。旗艦が"},
@@ -257,4 +258,4 @@ static const Tr TR_JA[] = {
     {"IH", "鉄"},
     {"FR", "節"},
 };
-#define TR_JA_N 256
+#define TR_JA_N 257
