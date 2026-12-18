@@ -473,7 +473,9 @@ static void apply_hit(Game *g, int idx, int dmg, int kind) {
 }
 
 static void enemy_fire(Game *g, Enemy *e, int dmg) {
-    int hit = (int)(rnd(g) % 100) < (g->evading ? 35 : 85);
+    int far = e->rng > 72;   /* 遠い敵の弾は、当たりにくい */
+    int chance = far ? (g->evading ? 15 : 45) : (g->evading ? 35 : 85);
+    int hit = (int)(rnd(g) % 100) < chance;
     sfx(g, SFX_ENEMY_FIRE);
     for (int b = 0; b < MAX_BOLT; b++)
         if (g->bolt[b].life <= 0) {
@@ -520,7 +522,7 @@ static void enemy_phase(Game *g) {
         if (!e->alive) continue;
         if (g->tut > 0 && g->tut < 11) { if (e->rng > 72) e->goal = e->rng - 24; continue; }
         if (e->chg) { enemy_fire(g, e, 50); e->chg = 0; }
-        else if (e->rng > 72) e->goal = e->rng - 24;
+        else if (e->rng > 72) { e->goal = e->rng - 24; enemy_fire(g, e, e->heavy ? 24 : 20); }   /* 近づきながら、遠くからも撃つ */
         else if (e->heavy && g->turn % 2 == 0) { e->chg = 1; sfx(g, SFX_ALERT); vox(g, VOX_CHARGING, 1); say(g, "WARBIRD CHARGING! RAISE SHIELDS", 100); }
         else enemy_fire(g, e, e->heavy ? 24 : 20);
     }
@@ -588,7 +590,7 @@ static void exec_command(Game *g, const char *line) {
         if (g->energy < power) { snprintf(m, sizeof m, "NEED %d ENERGY", power); sfx(g, SFX_ERROR); say(g, m, 70); return; }
         g->energy -= power; g->sel = t; g->last_cmd = 1;
         sfx(g, SFX_PHASER);
-        apply_hit(g, t, (int)(power * 2.0f * range_eff(g->en[t].rng)), 0);
+        apply_hit(g, t, (int)(power * 2.0f * range_eff(g->en[t].rng) + 0.5f), 0);
         if (game_enemies_left(g)) enemy_phase(g);
     } else if (!strncmp(c, "TOR", 3)) {
         int t = a1 > 0 ? a1 - 1 : g->sel;
@@ -800,7 +802,7 @@ static int ai_map_target(const Game *g) {
             int d = cheb(g->gx, g->gy, i % GN, i / GN);
             if (cost_days(d) < g->gal_siege[i] && g->hull > 40 && g->energy >= cost_energy(d)) return i;
         }
-    int need_base = g->energy < 120 || g->hull < 50;
+    int need_base = g->energy < 130 || g->hull < 60;
     int can_refuel = g->energy < MAX_ENERGY || g->hull < 100 || g->torps < MAX_TORPS;
     for (int i = 0; i < GN * GN; i++) {
         int d = cheb(g->gx, g->gy, i % GN, i / GN);
@@ -843,9 +845,11 @@ static void ai_pick_command(Game *g) {
         if (e->heavy) heavy = i;
         if (e->rng < br) { br = e->rng; tgt = i; }
     }
-    if (!chg && g->hull < 50 && g->energy >= 80) snprintf(b, sizeof b, "DC");
-    else if (chg && g->shield < 60 && g->energy >= 40) snprintf(b, sizeof b, "SHD 40");
-    else if (g->shield < 25 && g->energy > 120) snprintf(b, sizeof b, "SHD 30");
+    int near_n = 0;
+    for (int i = 0; i < MAX_EN; i++) if (g->en[i].alive && g->en[i].rng <= 72) near_n++;
+    (void)near_n;
+    if (!chg && g->hull < 45 && g->energy >= 80) snprintf(b, sizeof b, "DC");           /* 退避すると 3 日失う。その前に直す */
+    else if (chg && g->shield < 70 && g->energy >= 40) snprintf(b, sizeof b, "SHD 40");   /* シールドは、ボスの溜めのときだけ */
     else if (heavy >= 0 && g->torps > 0 && g->en[heavy].rng < 70) snprintf(b, sizeof b, "TOR %d", heavy + 1);
     else {
         const Enemy *e = &g->en[tgt];
@@ -875,10 +879,10 @@ static void ai_think(Game *g, Input *ai) {
     } else if (g->state == ST_EVENT) {
         int yes;
         switch (g->ev_kind) {
-        case 0: yes = g->energy > 100 && g->hull > 50; break;
-        case 1: yes = g->hull > 60; break;
-        case 2: yes = g->energy >= 140 && g->torps <= 5; break;
-        default: yes = g->energy >= 100; break;
+        case 0: yes = g->hull > 40; break;                        /* 助ける: 罠でも戦える船体があれば */
+        case 1: yes = g->hull > 35; break;
+        case 2: yes = g->energy >= 110 && g->torps <= 6; break;
+        default: yes = g->energy >= 70; break;
         }
         ai->text[0] = yes ? 'Y' : 'N'; ai->ntext = 1; g->ai_wait = 100;
     } else if (g->state == ST_MAP) {

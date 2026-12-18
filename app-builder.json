@@ -5,7 +5,7 @@
   "description": "Turn-based command-style 3D space patrol game for CardputerZero",
   "store": {
     "summary": "Plan a route across the galaxy, then fight raiders in 3D by typing commands. No fast reflexes needed.",
-    "description": "Clear a 6x6 galaxy of raiders in 36 days. Pick a sector on the map, spend energy to warp, and fight turn by turn in a 3D view by typing commands: PHA (phasers), TOR (torpedoes), SHD (shields), EVA (evade), DC (damage control), RET (retreat). Number keys 4-8 are shortcuts. Starbases have limited supplies and can be besieged, so choose where to fight. Random events, ambushes, and a warbird flagship that warns before a heavy attack keep every run different. Includes a tutorial and an autoplay demo.",
+    "description": "Clear a 6x6 galaxy of raiders in 30 days. Pick a sector on the map, spend energy to warp, and fight turn by turn in a 3D view by typing commands: PHA (phasers), TOR (torpedoes), SHD (shields), EVA (evade), DC (damage control), RET (retreat). Number keys 4-8 are shortcuts. Starbases have limited supplies and can be besieged, so choose where to fight. Random events, ambushes, and a warbird flagship that warns before a heavy attack keep every run different. Includes a tutorial and an autoplay demo.",
     "locales": {
       "ja": {
         "summary": "銀河を進路計画で巡り、3Dの戦闘はコマンドを打って戦う。素早い操作は不要。"
@@ -34,9 +34,11 @@
       "external_display": false
     },
     "author": {
-      "display_name": "Tetsuharu Fujiki"
+      "github": "lafine1211",
+      "display_name": "lafine1211"
     },
     "license": "MIT",
-    "share_code": "NPTL"
+    "share_code": "NPTL",
+    "source_repo": "https://github.com/lafine1211/nova-patrol"
   }
 }

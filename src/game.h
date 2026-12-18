@@ -9,7 +9,7 @@
 #define MAX_PART 120
 #define N_STARS 140
 #define GN 6              /* 銀河は GN x GN の宙域 */
-#define START_DAYS 36
+#define START_DAYS 30
 #define MAX_ENERGY 300
 #define MAX_TORPS 8
 
