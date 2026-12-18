@@ -277,6 +277,25 @@ static int test_level_brief_record(void) {
     return ok;
 }
 
+static int test_refit(void) {
+    static Game g;
+    game_init(&g, 31);
+    game_new(&g);                      /* 出発点は、在庫 3 の基地 */
+    int here = g.gy * GN + g.gx;
+    int s0 = g.gal_stock[here], d0 = g.days;
+    feed(&g, "U", 0, 1); int a = g.state == ST_REFIT;
+    feed(&g, "", IN_OK, 1);            /* 先頭: PHASER */
+    int b = g.state == ST_MAP && (g.upg & UP_PHASER) && g.gal_stock[here] == s0 - game_tune.upg_stock && g.days == d0 - game_tune.upg_days;
+    int stock1 = g.gal_stock[here];
+    feed(&g, "U", 0, 1);               /* 在庫が足りなければ開かない */
+    int c = stock1 < game_tune.upg_stock ? g.state == ST_MAP : 1;
+    g.upg = UP_TORP; g.torps = 0; g.gal_stock[here] = 3; g.energy = 10;
+    feed(&g, "", IN_OK, 0);            /* 基地で Enter: 補給 */
+    int d = g.torps == MAX_TORPS + 4;  /* 魚雷架の強化で 12 本まで */
+    printf("refit: %s\n", a && b && c && d ? "ok" : "NG");
+    return a && b && c && d;
+}
+
 static int test_sound_files(void) {
     int missing = 0;
     for (int id = 1; id < SFX_COUNT; id++) {
@@ -324,5 +343,6 @@ int main(void) {
     int menu_ok = test_menu_keys();
     int snd_ok = test_sound_files();
     int lvl_ok = test_level_brief_record();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok) ? 0 : 1;
+    int refit_ok = test_refit();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok) ? 0 : 1;
 }

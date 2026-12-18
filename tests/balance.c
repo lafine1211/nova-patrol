@@ -159,7 +159,7 @@ typedef struct {
     double days_left, min_hull, ships_lost, retreats, events, sieges_started, bases_lost, kills, resupplies;
 } Stats;
 
-static int g_lvl = 1;
+static int g_lvl = 1, g_refit = 0;   /* refit=1: 基地で、在庫に余裕があれば強化を買う */
 
 static void play(unsigned seed, const Policy *p, Stats *st) {
     static Game g;
@@ -177,7 +177,14 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
         Input in;
         memset(&in, 0, sizeof in);
         if (ticks % 3 == 0) {
-            if (g.state == ST_MAP) {
+            if (g.state == ST_REFIT) {
+                static const int ORDER[5] = {1, 0, 2, 3, 4};
+                int want = 0;
+                for (int k = 0; k < 5; k++) if (!(g.upg & (1 << ORDER[k]))) { want = ORDER[k]; break; }
+                if (g.ref_sel != want) in.pressed |= IN_DOWN; else in.pressed |= IN_OK;
+            } else if (g.state == ST_MAP && g_refit && g.gal_base[g.gy * GN + g.gx] && g.gal_stock[g.gy * GN + g.gx] >= game_tune.upg_stock + 1 && g.upg != UP_ALL && g.days >= 9 + game_tune.upg_days) {
+                in.text[in.ntext++] = 'U';
+            } else if (g.state == ST_MAP) {
                 int t = choose_target(&g, p);
                 g.cx = t % GN; g.cy = t / GN;
                 in.pressed |= IN_OK;
@@ -211,11 +218,12 @@ static void play(unsigned seed, const Policy *p, Stats *st) {
 static void set_tune(const char *kv) {
     char k[40]; int v;
     if (!strncmp(kv, "lvl=", 4)) { g_lvl = atoi(kv + 4); return; }
+    if (!strncmp(kv, "refit=", 6)) { g_refit = atoi(kv + 6); return; }
     if (sscanf(kv, "%39[^=]=%d", k, &v) != 2) { fprintf(stderr, "bad arg: %s\n", kv); exit(2); }
 #define T(name) if (!strcmp(k, #name)) { game_tune.name = v; return; }
     T(days) T(raider_dmg) T(heavy_dmg) T(charge_dmg) T(hit_near) T(hit_far) T(hit_near_evade) T(hit_far_evade)
     T(phaser_x10) T(shield_cost_x10) T(dc_cost) T(dc_heal) T(stock_base) T(stock_start) T(stock_max)
-    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free)
+    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free) T(upg_stock) T(upg_days)
 #undef T
     fprintf(stderr, "unknown tune: %s\n", k);
     exit(2);

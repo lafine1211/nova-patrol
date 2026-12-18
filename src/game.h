@@ -25,7 +25,8 @@ typedef struct {
     int siege_pct, siege_days, reinforce_every; /* 基地の包囲、増援の間隔(日) */
     int raider_hp, heavy_hp;
     int warp_energy, wreck_days, wreck_hull;
-    int shield_absorb_x10, shield_regen, shield_free;        /* シールド 1 点が受ける威力(10 倍。10 で等倍)、敵の番ごとの自然回復 */                            /* ワープ 1 マスのエネルギー */
+    int shield_absorb_x10, shield_regen, shield_free;
+    int upg_stock, upg_days;                    /* 強化 1 つの費用(基地の在庫、日数) */        /* シールド 1 点が受ける威力(10 倍。10 で等倍)、敵の番ごとの自然回復 */                            /* ワープ 1 マスのエネルギー */
 } Tune;
 extern Tune game_tune;
 
@@ -44,7 +45,10 @@ enum { SFX_NONE, SFX_MOVE, SFX_SELECT, SFX_ERROR, SFX_PHASER, SFX_TORPEDO, SFX_H
        VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY, VOX_WARBIRD,
        SFX_COUNT };
 
-enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF };
+enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF, ST_REFIT };
+
+/* 基地での艦の強化(1 つにつき、基地の在庫 1 と 1 日。それぞれ 1 回だけ) */
+enum { UP_PHASER = 1, UP_SHIELD = 2, UP_ARMOR = 4, UP_TORP = 8, UP_ENGINE = 16, UP_ALL = 31 };
 
 /* 難易度。期限と敵の弾の威力が変わる */
 enum { LV_EASY, LV_NORMAL, LV_HARD, LV_COUNT };
@@ -86,6 +90,7 @@ typedef struct {
     int lvl, lvl_set, rec_best[LV_COUNT], rec_rank[LV_COUNT], rec_clear[LV_COUNT], rec_dirty;
     /* 1 回の遊びの成績 */
     int wrecks, saved, bases_lost, refills, min_hull, boss_t, score, rank, medals, new_best;
+    int upg, ref_sel;   /* 強化の済み、強化画面のカーソル */
     int medal_live, toast_t, toast_bad;   /* 勲章がいま狙える状態か、途中の知らせ */
     char toast[40];
     unsigned char gal_stock[GN * GN], gal_siege[GN * GN], gal_event[GN * GN];
