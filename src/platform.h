@@ -12,6 +12,7 @@ int pf_init(void);
 void pf_shutdown(void);
 int pf_poll(PfIn *in);     /* 終了要求なら 1 */
 void pf_present(const Frame *f);
+void pf_sound(const char *name);    /* 効果音を鳴らす(待たない。失敗しても無視) */
 void pf_sleep_ms(unsigned ms);
 unsigned pf_ms(void);
 #endif

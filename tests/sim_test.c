@@ -17,6 +17,11 @@ static void type(Input *in, const char *s) {
 
 /* 銀河マップでの行き先を決めて OK を押す */
 static void map_bot(Game *g, Input *in) {
+    for (int i = 0; i < GN * GN; i++)
+        if (g->gal_siege[i] && g->gal_known[i]) {
+            int d = cheb(g->gx, g->gy, i % GN, i / GN);
+            if (d + 1 < g->gal_siege[i] && g->hull > 40 && g->energy >= 5 * d) { g->cx = i % GN; g->cy = i / GN; in->pressed |= IN_OK; return; }
+        }
     int need_base = g->energy < 120 || g->hull < 50;
     int best = -1, bd = 99;
     for (int i = 0; i < GN * GN; i++) {
@@ -63,6 +68,7 @@ static void battle_bot(Game *g, Input *in, const Bot *bot) {
         if (e->rng < br) { br = e->rng; tgt = i; }
     }
     char b[16];
+    if (bot->careful && !chg && g->hull < 50 && g->energy >= 80) { type(in, "DC"); return; }
     if (bot->careful && chg && g->shield < 60 && g->energy >= 40) { type(in, "SHD 40"); return; }
     if (bot->careful && g->shield < 25 && g->energy > 120) { type(in, "SHD 30"); return; }
     if (heavy >= 0 && g->torps > 0 && g->en[heavy].rng < 70) { snprintf(b, sizeof b, "TOR %d", heavy + 1); type(in, b); return; }
@@ -93,6 +99,16 @@ static int run(unsigned seed, int careful, int max_ticks, int verbose) {
         if (ticks % 3 == 0) {
             if (g.state == ST_TITLE) in.pressed |= IN_OK;
             else if (g.state == ST_MAP) map_bot(&g, &in);
+            else if (g.state == ST_EVENT) {
+                int yes;
+                switch (g.ev_kind) {
+                case 0: yes = g.energy > 100 && g.hull > 50; break;
+                case 1: yes = g.hull > 60; break;
+                case 2: yes = g.energy >= 140 && g.torps <= 5; break;
+                default: yes = g.energy >= 100; break;
+                }
+                in.text[in.ntext++] = (char)(careful ? (yes ? 'Y' : 'N') : 'Y');
+            }
         }
         if (g.state == ST_PLAY && ticks % 2 == 0) battle_bot(&g, &in, &bot);
         in.held = in.pressed;
@@ -104,6 +120,111 @@ static int run(unsigned seed, int careful, int max_ticks, int verbose) {
         printf("minhull=%3d %-9s seed=%-3u %-4s days=%2d energy=%3d hull=%3d left=%d kills=%d ticks=%d\n", minhull, careful ? "careful" : "careless", seed,
                g.state == ST_WIN ? "WIN" : g.state == ST_LOSE ? "LOSE" : "??", g.days, g.energy, g.hull, game_enemies_total(&g), g.kills, ticks);
     return g.state == ST_WIN;
+}
+
+/* ---- デモ(オートプレイ)とチュートリアル ---- */
+static void feed(Game *g, const char *text, unsigned pressed, int wait) {
+    Input in;
+    memset(&in, 0, sizeof in);
+    in.pressed = pressed; in.held = pressed;
+    for (const char *p = text; *p && in.ntext < 8; p++) in.text[in.ntext++] = *p;
+    game_update(g, &in);
+    for (int i = 0; i < wait; i++) { Input z; memset(&z, 0, sizeof z); game_update(g, &z); }
+}
+
+static int run_demo(unsigned seed) {
+    static Game g;
+    game_init(&g, seed);
+    feed(&g, "", IN_DOWN, 0);
+    feed(&g, "", IN_DOWN, 0);
+    feed(&g, "", IN_OK, 0);            /* DEMO を選ぶ */
+    if (!g.demo || !g.autop) return -1;
+    int outcome = 0;
+    for (int t = 0; t < 30 * 1200; t++) {
+        Input z; memset(&z, 0, sizeof z);
+        game_update(&g, &z);
+        if (g.state == ST_WIN || g.state == ST_LOSE) outcome = g.state == ST_WIN ? 1 : 2;
+        if (g.state == ST_TITLE) return outcome;   /* 終わったら自動でタイトルに戻る */
+    }
+    return -2;
+}
+
+static int test_demo(void) {
+    int win = 0, bad = 0;
+    for (unsigned s = 1; s <= 10; s++) {
+        int r = run_demo(s);
+        if (r == 1) win++;
+        else bad++;
+    }
+    printf("demo: %d/10 won and returned to the title (others: %d)\n", win, bad);
+    /* どれかのキーで止まる */
+    static Game g;
+    game_init(&g, 3);
+    feed(&g, "", IN_DOWN, 0); feed(&g, "", IN_DOWN, 0); feed(&g, "", IN_OK, 100);
+    int running = g.autop && g.state != ST_TITLE;
+    feed(&g, "", IN_ESC, 0);
+    int stopped = g.state == ST_TITLE && !g.autop;
+    printf("demo stops on a key: %s\n", running && stopped ? "yes" : "NO");
+    return win >= 8 && running && stopped;
+}
+
+#define CHECK(c) do { if (!(c)) { printf("tutorial FAILED at line %d (tut=%d state=%d)\n", __LINE__, g.tut, g.state); return 0; } } while (0)
+
+static int test_tutorial(void) {
+    static Game g;
+    game_init(&g, 7);
+    feed(&g, "", IN_DOWN, 0);
+    feed(&g, "", IN_OK, 0);            /* TUTORIAL */
+    CHECK(g.tut == 1 && g.state == ST_MAP);
+    feed(&g, "", IN_OK, 2); CHECK(g.tut == 2);
+    feed(&g, "", IN_OK, 2); CHECK(g.tut == 3);
+    feed(&g, "", g.gx > 0 ? IN_LEFT : IN_RIGHT, 2); CHECK(g.tut == 4);
+    feed(&g, "", IN_K5, 2); CHECK(g.tut == 5);
+    feed(&g, "", IN_OK, 80); CHECK(g.state == ST_PLAY && g.tut == 6);
+    feed(&g, "", IN_OK, 2); CHECK(g.tut == 7);
+    feed(&g, "RET", IN_OK, 2); CHECK(g.tut == 7 && g.state == ST_PLAY);     /* 途中の撤退は止められる */
+    feed(&g, "PHA", IN_OK, 90); CHECK(g.tut == 8);
+    feed(&g, "5", 0, 90); CHECK(g.tut == 9);
+    feed(&g, "6", 0, 90); CHECK(g.tut == 10);
+    feed(&g, "7", 0, 90); CHECK(g.tut == 11);
+    for (int i = 0; i < 40 && game_enemies_left(&g); i++) {
+        int t = 0;
+        for (int k = 0; k < MAX_EN; k++) if (g.en[k].alive) { t = k; break; }
+        char b[16];
+        snprintf(b, sizeof b, "PHA 60 %d", t + 1);
+        feed(&g, b, IN_OK, 90);
+    }
+    CHECK(game_enemies_left(&g) == 0 && g.tut == 12);
+    feed(&g, "RET", IN_OK, 2); CHECK(g.state == ST_MAP && g.tut == 13);
+    feed(&g, "", IN_OK, 0); CHECK(g.state == ST_TITLE && g.tut == 0);
+    printf("tutorial: all 13 steps pass\n");
+    return 1;
+}
+
+static int test_menu_keys(void) {
+    static Game g;
+    game_init(&g, 4);
+    feed(&g, "X", 0, 1); int a = g.menu == 1;
+    feed(&g, "x", 0, 1); int b = g.menu == 2;
+    feed(&g, "F", 0, 1); int c = g.menu == 1;
+    feed(&g, "", IN_UP, 1); int d = g.menu == 0;   /* 矢印キーも使える */
+    printf("menu keys (F/X and arrows): %s\n", a && b && c && d ? "ok" : "NG");
+    return a && b && c && d;
+}
+
+static int test_sound_files(void) {
+    int missing = 0;
+    for (int id = 1; id < SFX_COUNT; id++) {
+        char a[128], b[128];
+        snprintf(a, sizeof a, "assets/sounds/%s.wav", game_sfx_name(id));
+        snprintf(b, sizeof b, "assets/voice/%s.wav", game_sfx_name(id));
+        FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+        if (!fa && !fb) { printf("missing sound file for id %d: %s\n", id, game_sfx_name(id)); missing++; }
+        if (fa) fclose(fa);
+        if (fb) fclose(fb);
+    }
+    printf("sound files: %s (%d ids)\n", missing ? "MISSING" : "all present", SFX_COUNT - 1);
+    return !missing;
 }
 
 int main(void) {
@@ -121,5 +242,9 @@ int main(void) {
     for (int t = 0; t < 30 * 300; t++) { Input z = {0, 0, {0}, 0}; game_update(&g, &z); }
     idle = g.state == ST_WIN;
     printf("idle clear (expect 0): %d\n", idle);
-    return (careful >= n * 8 / 10 && !idle) ? 0 : 1;
+    int demo_ok = test_demo();
+    int tut_ok = test_tutorial();
+    int menu_ok = test_menu_keys();
+    int snd_ok = test_sound_files();
+    return (careful >= n * 8 / 10 && !idle && demo_ok && tut_ok && menu_ok && snd_ok) ? 0 : 1;
 }

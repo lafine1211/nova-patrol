@@ -21,6 +21,7 @@ int main(void) {
         memcpy(in.text, pin.text, sizeof in.text);
         prev = pin.held;
         game_update(&game, &in);
+        for (int id; (id = game_take_sfx(&game)) != 0;) pf_sound(game_sfx_name(id));
         if (game_wants_quit(&game)) break;
         game_render(&game, &frame);
         pf_present(&frame);

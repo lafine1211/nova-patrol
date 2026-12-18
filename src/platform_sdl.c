@@ -2,6 +2,11 @@
 #include "platform.h"
 #include <SDL.h>
 #include <ctype.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 static SDL_Window *win;
 static SDL_Renderer *ren;
@@ -15,6 +20,7 @@ int pf_init(void) {
     SDL_RenderSetLogicalSize(ren, SCR_W, SCR_H);
     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, SCR_W, SCR_H);
     SDL_StartTextInput();
+    signal(SIGCHLD, SIG_IGN);
     return win && ren && tex ? 0 : -1;
 }
 void pf_shutdown(void) { SDL_Quit(); }
@@ -61,3 +67,27 @@ void pf_present(const Frame *f) {
 }
 void pf_sleep_ms(unsigned ms) { SDL_Delay(ms); }
 unsigned pf_ms(void) { return SDL_GetTicks(); }
+
+/* 効果音(試遊用): macOS は afplay、ほかは aplay。ファイルは assets/sounds(NOVA_SOUND_DIR で変更) */
+void pf_sound(const char *name) {
+    static unsigned last_ms;
+    static char last_name[32];
+    unsigned now = SDL_GetTicks();
+    if (!name[0] || (now - last_ms < 60 && strcmp(name, last_name) == 0)) return;
+    last_ms = now;
+    snprintf(last_name, sizeof last_name, "%s", name);
+    const char *dir = getenv("NOVA_SOUND_DIR");
+    char path[256];
+    snprintf(path, sizeof path, "%s/%s.wav", dir ? dir : "assets/sounds", name);
+    if (access(path, R_OK) != 0) {   /* 音声は assets/voice */
+        snprintf(path, sizeof path, "assets/voice/%s.wav", name);
+        if (access(path, R_OK) != 0) return;
+    }
+    if (fork() != 0) return;
+#ifdef __APPLE__
+    execlp("afplay", "afplay", "-v", "0.6", path, (char *)0);
+#else
+    execlp("aplay", "aplay", "-q", path, (char *)0);
+#endif
+    _exit(127);
+}

@@ -114,5 +114,16 @@ int main(int argc, char **argv) {
         step(&w, 50, "", 0);
         dump(&w, dir, "boss");
     }
+    {   /* チュートリアル: カーソルを下の段に置いても、案内に隠れないこと */
+        static Game u;
+        game_init(&u, 5);
+        step(&u, 1, "", IN_DOWN);
+        step(&u, 1, "", IN_OK);
+        step(&u, 1, "", IN_OK);
+        step(&u, 1, "", IN_OK);
+        u.cx = u.gx; u.cy = GN - 1;
+        step(&u, 2, "", 0);
+        dump(&u, dir, "tutorial_map");
+    }
     return 0;
 }

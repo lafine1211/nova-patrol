@@ -10,6 +10,8 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <time.h>
+#include <stdlib.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int fb_fd = -1, nkb;
@@ -35,7 +37,8 @@ static int device_is_keyboard(int n) {
 int pf_init(void) {
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
-    fb_fd = open("/dev/fb0", O_RDWR);
+    signal(SIGCHLD, SIG_IGN);   /* 効果音の子プロセスを後始末しない(ゾンビを残さない) */
+    fb_fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
     if (fb_fd < 0) { perror("/dev/fb0"); return -1; }
     struct fb_fix_screeninfo fix;
     if (ioctl(fb_fd, FBIOGET_FSCREENINFO, &fix) == 0 && fix.line_length >= SCR_W * 2) fb_stride = fix.line_length;
@@ -47,7 +50,7 @@ int pf_init(void) {
             if (pass == 0 && !device_is_keyboard(n)) continue;
             char path[48];
             snprintf(path, sizeof path, "/dev/input/event%d", n);
-            int fd = open(path, O_RDONLY | O_NONBLOCK);
+            int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
             if (fd >= 0) kb_fd[nkb++] = fd;
         }
     if (nkb == 0) { fprintf(stderr, "キーボードの入力デバイスが開けません\n"); return -1; }
@@ -123,4 +126,30 @@ unsigned pf_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (unsigned)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
+}
+
+/* 効果音: PipeWire の pw-play で鳴らし、なければ aplay。音声ファイルは /usr/share/nova-patrol/sounds */
+void pf_sound(const char *name) {
+    static unsigned last_ms;
+    static char last_name[32];
+    unsigned now = pf_ms();
+    if (!name[0] || (now - last_ms < 60 && strcmp(name, last_name) == 0)) return;   /* 同じ音を立て続けに起動しない */
+    last_ms = now;
+    snprintf(last_name, sizeof last_name, "%s", name);
+    const char *dir = getenv("NOVA_SOUND_DIR");
+    char path[256];
+    snprintf(path, sizeof path, "%s/%s.wav", dir ? dir : "/usr/share/nova-patrol/sounds", name);
+    if (access(path, R_OK) != 0) return;
+    pid_t pid = fork();
+    if (pid != 0) return;
+    int nul = open("/dev/null", O_RDWR);
+    if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+    if (!getenv("XDG_RUNTIME_DIR")) {
+        char rt[48];
+        snprintf(rt, sizeof rt, "/run/user/%d", (int)getuid());
+        setenv("XDG_RUNTIME_DIR", rt, 0);
+    }
+    execlp("pw-play", "pw-play", "--volume=0.7", path, (char *)0);
+    execlp("aplay", "aplay", "-q", path, (char *)0);
+    _exit(127);
 }
