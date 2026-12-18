@@ -45,6 +45,9 @@ CardputerZero 向けの、コマンド入力で遊ぶ宇宙パトロールゲー
   IRON HULL(船体が 50 を割らない)、FRUGAL(エネルギーが 150 以上残る)。
 - 難易度ごとのベスト点数、ランク、クリア回数を、`$HOME/.config/nova-patrol/record` に保存します。タイトルに表示されます。
   オートプレイ(デモを含む)の結果は記録しません。
+- 銀河マップの右下に、5 つの勲章(SW / UN / BG / IH / FR)が、いま狙える状態かどうかを金色で示します。
+  UNBROKEN・IRON HULL・BASE GUARD を逃したとき、BASE GUARD が狙えるようになったときは、知らせと音が出ます。
+- 銀河には**番号**があります(説明画面と結果画面に出ます)。同じ番号なら同じ配置です。結果画面で `R` を打つと、同じ銀河でやり直せます。
 - ボス(WARBIRD)を倒すと、専用の演出と音声(`Warbird destroyed`)が出ます。
 - 負けると、艦を失った回数や基地の状況に合わせて、次のヒントが出ます。
 
@@ -94,6 +97,7 @@ make device    # 実機(arm64 Linux)上でビルド → ./nova-patrol
 scripts/build-deb.sh   # Docker で arm64 の deb を作る → dist/
 python3 tools/make_sounds.py assets/sounds   # 効果音を作り直す
 python3 tools/make_voice.py assets/voice     # 音声を作り直す(espeak-ng が必要)
+python3 tools/make_music.py assets/music     # 音楽を作り直す
 ```
 
 ## 音の作り
@@ -101,6 +105,9 @@ python3 tools/make_voice.py assets/voice     # 音声を作り直す(espeak-ng �
 - 効果音は `tools/make_sounds.py` がプログラムで合成します(外部の音源は使いません)。
 - 音声は `tools/make_voice.py` が espeak-ng の男性の声(`en-us+m3`)で合成し、無線のような帯域にそろえます。
   実機に espeak-ng は要りません(合成済みの WAV を同梱します)。espeak-ng は GPL ですが、ここで使うのは合成した音声だけです。
+
+- 音楽は `tools/make_music.py` が合成する、このゲームのためのオリジナル曲です(4 曲)。銀河マップ、戦闘、旗艦との戦い、船体が危ないとき、で切り替わります。
+  実機では PipeWire の `pw-play` で鳴らします(なければ鳴りません)。`M` キーで、効果音・音声と一緒に消えます。
 
 ## ライセンス
 

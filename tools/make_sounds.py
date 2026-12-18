@@ -123,6 +123,7 @@ def main(out):
                         silence(0.03), note(880, 0.09, "square", 0.4, 1.5), silence(0.03), note(660, 0.12, "square", 0.4, 3)),
         "clear": arpeggio([523, 659, 784, 1047], 0.1, 0.35),
         "win": arpeggio([523, 659, 784, 1047, 784, 1047, 1319], 0.13, 0.55),
+        "medal": concat(note(988, 0.07, "sine", 0.5, 2), note(1319, 0.09, "sine", 0.5, 2), mix(note(1568, 0.45, "sine", 0.45, 5), note(2093, 0.45, "sine", 0.2, 7))),
         "lose": mix(sweep(420, 90, 0.95, "square", 2.0, 0.4), sweep(210, 45, 0.95, "sine", 2.0, 0.5)),
     }
     for name, samples in fx.items():

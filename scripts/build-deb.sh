@@ -24,7 +24,7 @@ docker run --rm --platform linux/arm64 -v "$ROOT":/src -w /src debian:bookworm-s
 install -d "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/APPLaunch/applications" "$PKG/usr/share/APPLaunch/share/images"
 install -m 0755 "$WORK/nova-patrol-arm64" "$PKG/usr/bin/$NAME"
 install -d "$PKG/usr/share/nova-patrol/sounds"
-for f in "$ROOT"/assets/sounds/*.wav "$ROOT"/assets/voice/*.wav; do install -m 0644 "$f" "$PKG/usr/share/nova-patrol/sounds/"; done
+for f in "$ROOT"/assets/sounds/*.wav "$ROOT"/assets/voice/*.wav "$ROOT"/assets/music/*.wav; do install -m 0644 "$f" "$PKG/usr/share/nova-patrol/sounds/"; done
 install -m 0644 "$ROOT/assets/icon.png" "$PKG/usr/share/APPLaunch/share/images/$NAME.png"
 cat > "$PKG/usr/share/APPLaunch/applications/$NAME.desktop" <<EOF
 [Desktop Entry]

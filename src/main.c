@@ -33,6 +33,7 @@ int main(void) {
             game.rec_dirty = 0;
         }
         for (int id; (id = game_take_sfx(&game)) != 0;) pf_sound(game_sfx_name(id));
+        pf_music(game_music(&game));
         if (game_wants_quit(&game)) break;
         game_render(&game, &frame);
         pf_present(&frame);

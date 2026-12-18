@@ -23,7 +23,8 @@ int pf_init(void) {
     signal(SIGCHLD, SIG_IGN);
     return win && ren && tex ? 0 : -1;
 }
-void pf_shutdown(void) { SDL_Quit(); }
+static void music_stop_all(void);
+void pf_shutdown(void) { music_stop_all(); SDL_Quit(); }
 
 static unsigned bit_for(SDL_Keycode k) {
     switch (k) {
@@ -90,4 +91,38 @@ void pf_sound(const char *name) {
     execlp("aplay", "aplay", "-q", path, (char *)0);
 #endif
     _exit(127);
+}
+
+/* 音楽(試遊用)。afplay / aplay をくり返す。親が生きている間だけ */
+static pid_t music_pid;
+static char music_cur[32];
+
+void pf_music(const char *name) {
+    if (strcmp(name, music_cur) == 0) return;
+    if (music_pid > 0) kill(-music_pid, SIGTERM);
+    music_pid = 0;
+    snprintf(music_cur, sizeof music_cur, "%s", name);
+    if (!name[0]) return;
+    const char *dir = getenv("NOVA_SOUND_DIR");
+    char path[256];
+    snprintf(path, sizeof path, "%s/%s.wav", dir ? dir : "assets/music", name);
+    if (access(path, R_OK) != 0) return;
+    pid_t pid = fork();
+    if (pid < 0) return;
+    if (pid == 0) {
+        setpgid(0, 0);
+#ifdef __APPLE__
+        execl("/bin/sh", "sh", "-c", "while kill -0 $PPID 2>/dev/null; do afplay -v 0.3 \"$0\" || sleep 5; done", path, (char *)0);
+#else
+        execl("/bin/sh", "sh", "-c", "while kill -0 $PPID 2>/dev/null; do aplay -q \"$0\" || sleep 5; done", path, (char *)0);
+#endif
+        _exit(127);
+    }
+    setpgid(pid, pid);
+    music_pid = pid;
+}
+
+static void music_stop_all(void) {
+    if (music_pid > 0) kill(-music_pid, SIGTERM);
+    music_pid = 0;
 }

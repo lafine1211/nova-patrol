@@ -38,7 +38,7 @@ typedef struct { unsigned held, pressed; char text[8]; int ntext; } Input;
 
 /* 効果音の ID(鳴らす処理は端末側。ゲームは ID を並べるだけ) */
 enum { SFX_NONE, SFX_MOVE, SFX_SELECT, SFX_ERROR, SFX_PHASER, SFX_TORPEDO, SFX_HIT, SFX_EXPLODE, SFX_ENEMY_FIRE,
-       SFX_SHIELD_HIT, SFX_HULL_HIT, SFX_SHIELD_UP, SFX_EVADE, SFX_WARP, SFX_ALERT, SFX_CLEAR, SFX_WIN, SFX_LOSE,
+       SFX_SHIELD_HIT, SFX_HULL_HIT, SFX_SHIELD_UP, SFX_EVADE, SFX_WARP, SFX_ALERT, SFX_CLEAR, SFX_WIN, SFX_LOSE, SFX_MEDAL,
        /* 男性の英語音声(assets/voice) */
        VOX_RED_ALERT, VOX_TORPEDO, VOX_DESTROYED, VOX_SHIELDS_UP, VOX_EVADE, VOX_CHARGING, VOX_HULL_CRIT, VOX_LOW_ENERGY,
        VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY, VOX_WARBIRD,
@@ -81,9 +81,12 @@ typedef struct {
     int mute, nsfx, clear_said, vox_cd, vox_hull, vox_low;
     int ev_kind, ambush, ally_left, arrive_unknown;
     /* 難易度と記録(タイトルに戻っても残る) */
+    int gal_id, next_gal;   /* 銀河の番号(同じ番号は同じ配置)、次に使う番号(0 なら新しい銀河) */
     int lvl, lvl_set, rec_best[LV_COUNT], rec_rank[LV_COUNT], rec_clear[LV_COUNT], rec_dirty;
     /* 1 回の遊びの成績 */
     int wrecks, saved, bases_lost, refills, min_hull, boss_t, score, rank, medals, new_best;
+    int medal_live, toast_t, toast_bad;   /* 勲章がいま狙える状態か、途中の知らせ */
+    char toast[40];
     unsigned char gal_stock[GN * GN], gal_siege[GN * GN], gal_event[GN * GN];
     unsigned char sfx[8];
     /* 銀河(戦略) */
@@ -103,6 +106,7 @@ int game_take_sfx(Game *g);                 /* 鳴らす音の ID を 1 つ取�
 const char *game_sfx_name(int id);          /* ファイル名(拡張子なし) */
 int game_enemies_left(const Game *g);     /* 戦闘中の宙域の敵 */
 int game_enemies_total(const Game *g);    /* 銀河全体の敵 */
+const char *game_music(const Game *g);      /* いま流す曲の名前(なければ空)。曲は assets/music */
 int game_start_days(const Game *g);       /* 難易度を含めた期限 */
 const char *game_level_name(int lvl);
 const char *game_rank_name(int rank);     /* 0=C 1=B 2=A 3=S */

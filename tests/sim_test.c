@@ -242,10 +242,26 @@ static int test_level_brief_record(void) {
     static Game h2; game_init(&h2, 1); game_record_set(&h2, rv);
     int k2 = g.state == ST_WIN && g.rec_best[LV_NORMAL] == g.score && g.score > 0 && g.rec_dirty && h2.rec_best[LV_NORMAL] == g.score
              && h2.rec_clear[LV_NORMAL] == 1;
+    /* 同じ番号の銀河は、同じ配置になる。結果画面で R を打つと、同じ番号で説明画面へ戻る */
+    int gid = g.gal_id;
+    feed(&g, "R", 0, 1);
+    int r1 = g.state == ST_BRIEF && g.gal_id == gid && g.gal_id > 0;
+    static Game ga, gb;
+    game_init(&ga, 11); ga.next_gal = 777; game_new(&ga);
+    game_init(&gb, 99); gb.next_gal = 777; game_new(&gb);
+    int r2 = ga.gal_id == 777 && !memcmp(ga.gal_n, gb.gal_n, sizeof ga.gal_n) && !memcmp(ga.gal_base, gb.gal_base, sizeof ga.gal_base)
+             && ga.gx == gb.gx && ga.gy == gb.gy;
+    game_init(&gb, 99); gb.next_gal = 778; game_new(&gb);
+    int r3 = memcmp(ga.gal_n, gb.gal_n, sizeof ga.gal_n) != 0 || ga.gx != gb.gx;   /* 番号が違えば別の銀河 */
+    /* 曲: タイトルは銀河の曲、音を消すと無音 */
+    game_init(&gb, 5);
+    int m1 = !strcmp(game_music(&gb), "m_map");
+    gb.mute = 1; int m2 = game_music(&gb)[0] == 0;
     game_init(&g, 3);   /* タイトルに戻っても、記録と難易度は残る */
     int l = g.rec_best[LV_NORMAL] > 0;
-    printf("level/briefing/rank/record: %s\n", a && b && c && d && e && f && h && i && j && k2 && l ? "ok" : "NG");
-    return a && b && c && d && e && f && h && i && j && k2 && l;
+    int ok = a && b && c && d && e && f && h && i && j && k2 && l && r1 && r2 && r3 && m1 && m2;
+    printf("level/briefing/rank/record/galaxy/music: %s\n", ok ? "ok" : "NG");
+    return ok;
 }
 
 static int test_sound_files(void) {
@@ -258,6 +274,11 @@ static int test_sound_files(void) {
         if (!fa && !fb) { printf("missing sound file for id %d: %s\n", id, game_sfx_name(id)); missing++; }
         if (fa) fclose(fa);
         if (fb) fclose(fb);
+    }
+    for (const char *const *m = (const char *const[]){"m_map", "m_battle", "m_boss", "m_danger", 0}; *m; m++) {
+        char p[128]; snprintf(p, sizeof p, "assets/music/%s.wav", *m);
+        FILE *fm = fopen(p, "rb");
+        if (!fm) { printf("missing music file: %s\n", p); missing++; } else fclose(fm);
     }
     printf("sound files: %s (%d ids)\n", missing ? "MISSING" : "all present", SFX_COUNT - 1);
     return !missing;

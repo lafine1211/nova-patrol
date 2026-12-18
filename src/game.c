@@ -40,6 +40,21 @@ const char *game_rank_name(int rank) {
 }
 /* ランクは難易度の倍率をかける前の点数で決める(どの難易度でも S を狙える) */
 static const int LV_RANK_SHIFT[LV_COUNT] = {200, 0, -60};   /* 易しいほど、ランクの基準を高くする */
+/* いまの場面に合う曲。ボスがいれば重い曲、船体が危なければ警報のような曲 */
+const char *game_music(const Game *g) {
+    if (g->mute) return "";
+    int st = g->state == ST_PAUSE ? g->prev_state : g->state;
+    switch (st) {
+    case ST_WIN: case ST_LOSE: return "";   /* ファンファーレだけ */
+    case ST_PLAY: {
+        if (g->hull <= 35 && !g->tut) return "m_danger";
+        for (int i = 0; i < MAX_EN; i++) if (g->en[i].alive && g->en[i].heavy) return "m_boss";
+        return "m_battle";
+    }
+    default: return "m_map";
+    }
+}
+
 int game_rank_of(int raw, int lvl) {
     int s = LV_RANK_SHIFT[lvl];
     return raw >= 3100 + s ? 3 : raw >= 2700 + s ? 2 : raw >= 2200 + s ? 1 : 0;
@@ -61,6 +76,32 @@ void game_record_set(Game *g, const int *v) {
         g->rec_clear[i] = v[i * 3 + 2] < 0 ? 0 : v[i * 3 + 2];
     }
 }
+/* いま、それぞれの勲章を狙える状態か(終了時の条件を、途中の値で見たもの) */
+static int medal_mask(const Game *g) {
+    return (g->days >= 10 ? MD_SWIFT : 0) | (g->wrecks == 0 ? MD_UNBROKEN : 0) |
+           (g->saved >= 1 && g->bases_lost == 0 ? MD_GUARD : 0) | (g->min_hull >= 50 ? MD_IRON : 0) |
+           (g->energy >= 150 ? MD_FRUGAL : 0);
+}
+static void sfx(Game *g, int id);
+static const char *const MEDAL_NAME[5] = {"SWIFT", "UNBROKEN", "BASE GUARD", "IRON HULL", "FRUGAL"};
+
+/* 狙える状態が変わったら知らせる。BASE GUARD は取れそうになったとき、UNBROKEN / IRON HULL / BASE GUARD は逃したときだけ知らせる */
+static void medal_update(Game *g) {
+    int now = medal_mask(g), gained = now & ~g->medal_live, lost = g->medal_live & ~now;
+    g->medal_live = now;
+    if (g->tut) return;
+    char m[40];
+    if (lost & (MD_UNBROKEN | MD_IRON | MD_GUARD)) {
+        int i = (lost & MD_UNBROKEN) ? 1 : (lost & MD_IRON) ? 3 : 2;
+        snprintf(m, sizeof m, "MEDAL LOST: %s", MEDAL_NAME[i]);
+        snprintf(g->toast, sizeof g->toast, "%s", m); g->toast_t = 110; g->toast_bad = 1;
+        sfx(g, SFX_ERROR);
+    } else if (gained & MD_GUARD) {
+        snprintf(g->toast, sizeof g->toast, "MEDAL ON TRACK: %s", MEDAL_NAME[2]); g->toast_t = 130; g->toast_bad = 0;
+        sfx(g, SFX_MEDAL);
+    }
+}
+
 /* 勝ったとき、点数・ランク・勲章を決めて、ベストなら記録する */
 static void finish_win(Game *g) {
     if (g->tut) return;
@@ -145,7 +186,7 @@ int game_take_sfx(Game *g) {
 
 const char *game_sfx_name(int id) {
     static const char *const N[SFX_COUNT] = {"", "move", "select", "error", "phaser", "torpedo", "hit", "explode", "enemy_fire",
-                                              "shield_hit", "hull_hit", "shield_up", "evade", "warp", "alert", "clear", "win", "lose",
+                                              "shield_hit", "hull_hit", "shield_up", "evade", "warp", "alert", "clear", "win", "lose", "medal",
                                               "v_red_alert", "v_torpedo", "v_destroyed", "v_shields_up", "v_evade", "v_charging",
                                               "v_hull_critical", "v_low_energy", "v_sector_clear", "v_warping", "v_docking",
                                               "v_complete", "v_failed", "v_base_attack", "v_reinforce", "v_ambush", "v_ally", "v_warbird"};
@@ -432,6 +473,7 @@ void game_init(Game *g, unsigned seed) {
     memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
     memcpy(g->rec_clear, keep.rec_clear, sizeof g->rec_clear);
     g->rec_dirty = keep.rec_dirty;
+    g->next_gal = keep.next_gal;
     g->rng = seed ? seed : 1;
     g->state = ST_TITLE;
     g->speed = 2; g->assist = 1; g->hull = 100;
@@ -441,6 +483,11 @@ void game_init(Game *g, unsigned seed) {
 }
 
 void game_new(Game *g) {
+    /* 銀河の配置は番号だけで決まる。同じ番号なら同じ銀河で、やり直せる */
+    int id = g->next_gal > 0 ? g->next_gal : 1 + (int)(rnd(g) % 9999);
+    unsigned run_rng = g->rng;
+    g->next_gal = 0; g->gal_id = id;
+    g->rng = (unsigned)id * 2654435761u + 12345u;
     memset(g->gal_n, 0, sizeof g->gal_n);
     memset(g->gal_heavy, 0, sizeof g->gal_heavy);
     memset(g->gal_base, 0, sizeof g->gal_base);
@@ -475,7 +522,10 @@ void game_new(Game *g) {
     g->kills = 0;
     g->wrecks = g->saved = g->bases_lost = g->refills = 0; g->min_hull = 100; g->boss_t = 0;
     g->score = g->rank = g->medals = g->new_best = 0;
+    g->toast_t = 0;
+    g->rng = run_rng * 1664525u + 1013904223u;   /* 以後の戦闘やイベントは、遊びごとに変わる */
     scan_around(g);
+    g->medal_live = medal_mask(g);
     g->state = ST_MAP;
     say(g, "PICK A SECTOR. ENTER TO WARP", 150);
 }
@@ -1080,6 +1130,14 @@ static void update_core(Game *g, const Input *in) {
     case ST_WIN:
     case ST_LOSE:
         g->tick++;
+        for (int i = 0; i < in->ntext && !g->demo; i++)
+            if (toupper((unsigned char)in->text[i]) == 'R') {   /* 同じ銀河でやり直す */
+                int id = g->gal_id;
+                g->next_gal = id;
+                start_mode(g, 0);
+                sfx(g, SFX_SELECT);
+                return;
+            }
         if (in->pressed & IN_OK) { unsigned s = g->rng + (unsigned)g->tick; game_init(g, s); }
         break;
     }
@@ -1102,6 +1160,8 @@ void game_update(Game *g, const Input *in) {
     if (g->vox_cd > 0) g->vox_cd--;
     int before = g->state;
     update_core(g, &local);
+    if (g->toast_t > 0) g->toast_t--;
+    if (g->state == ST_MAP || g->state == ST_PLAY) medal_update(g);
     if (g->state != before) {
         if (g->state == ST_WIN) { finish_win(g); sfx(g, SFX_WIN); vox(g, VOX_COMPLETE, 1); }
         else if (g->state == ST_LOSE) { sfx(g, SFX_LOSE); vox(g, VOX_FAILED, 1); }
@@ -1542,6 +1602,10 @@ static void render_map(const Game *g, Frame *f) {
         gfx_text(f, "REFILL USES ONE", rx, 113, 1, RGB(110, 130, 170));
     }
     if (g->msg_t > 0) gfx_text_center(f, g->msg, SCR_W / 2, 130, 1, RGB(255, 245, 160));
+    if (!g->tut) {   /* 勲章をいま狙えているか(金色が点灯) */
+        static const char *const TAG[5] = {"SW", "UN", "BG", "IH", "FR"};
+        for (int i = 0; i < 5; i++) gfx_text(f, TAG[i], rx + i * 30, 121, 1, (g->medal_live >> i) & 1 ? RGB(255, 230, 90) : RGB(70, 80, 110));
+    }
     buttons(g, f);
 }
 
@@ -1560,7 +1624,7 @@ static void draw_brief(const Game *g, Frame *f) {
     gfx_text_center(f, b, CX, 86, 1, RGB(255, 245, 160));
     gfx_text_center(f, "BASES RESUPPLY YOU. SAVE THEM FROM", CX, 104, 1, RGB(215, 225, 245));
     gfx_text_center(f, "SIEGE BEFORE THE TIMER RUNS OUT.", CX, 114, 1, RGB(215, 225, 245));
-    snprintf(b, sizeof b, "LEVEL %s", game_level_name(g->lvl));
+    snprintf(b, sizeof b, "GALAXY NO. %d   LEVEL %s", g->gal_id, game_level_name(g->lvl));
     gfx_text_center(f, b, CX, 134, 1, RGB(120, 230, 150));
     if ((g->tick / 15) % 2 == 0) gfx_text_center(f, "ENTER: LAUNCH   ESC: BACK", CX, 148, 1, RGB(255, 210, 120));
 }
@@ -1590,7 +1654,7 @@ static void draw_result(const Game *g, Frame *f, int win) {
             snprintf(b, sizeof b, "%c %s", got ? '*' : '-', MN[i]);
             gfx_text(f, b, 34, 96 + i * 10, 1, got ? RGB(255, 230, 90) : RGB(90, 105, 140));
         }
-        gfx_text_center(f, "ENTER: PLAY AGAIN", CX, 154, 1, RGB(255, 210, 120));
+        { char ft[48]; snprintf(ft, sizeof ft, "ENTER: TITLE   R: RETRY GALAXY %d", g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
     } else {
         gfx_text_center(f, "OUT OF TIME", CX, 12, 2, RGB(255, 255, 255));
         int flag = 0;
@@ -1608,7 +1672,7 @@ static void draw_result(const Game *g, Frame *f, int win) {
         gfx_text_center(f, t1, CX, 98, 1, RGB(215, 225, 245));
         gfx_text_center(f, t2, CX, 109, 1, RGB(215, 225, 245));
         if (g->lvl != LV_EASY) gfx_text_center(f, "TRY EASY IF THE FIGHTS FEEL TOUGH.", CX, 128, 1, RGB(120, 230, 150));
-        gfx_text_center(f, "ENTER: PLAY AGAIN", CX, 154, 1, RGB(255, 210, 120));
+        { char ft[48]; snprintf(ft, sizeof ft, "ENTER: TITLE   R: RETRY GALAXY %d", g->gal_id); gfx_text_center(f, ft, CX, 154, 1, RGB(255, 210, 120)); }
     }
 }
 
@@ -1664,6 +1728,12 @@ void game_render(const Game *g, Frame *f) {
         char b[32];
         snprintf(b, sizeof b, "A: AUTO %s   M: SOUND %s", g->autop ? "ON" : "OFF", g->mute ? "OFF" : "ON");
         overlay(f, "PAUSED", b, "ENTER: RESUME  ESC: QUIT");
+    }
+    if (g->toast_t > 0 && (g->state == ST_MAP || g->state == ST_PLAY)) {   /* 勲章の知らせ */
+        uint16_t col = g->toast_bad ? RGB(255, 130, 110) : RGB(255, 230, 90);
+        gfx_rect(f, 40, 100, 240, 16, RGB(6, 10, 26));
+        gfx_frame_rect(f, 40, 100, 240, 16, col);
+        gfx_text_center(f, g->toast, CX, 104, 1, col);
     }
     if (g->boss_t > 0 && g->state == ST_PLAY) {   /* 旗艦を倒した演出 */
         uint16_t col = (g->boss_t / 6) % 2 ? RGB(255, 240, 150) : RGB(255, 150, 90);
