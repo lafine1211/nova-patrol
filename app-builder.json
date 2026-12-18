@@ -1,0 +1,42 @@
+{
+  "app_name": "Nova Patrol",
+  "package_name": "nova-patrol",
+  "version": "0.1.0",
+  "description": "Turn-based command-style 3D space patrol game for CardputerZero",
+  "store": {
+    "summary": "Plan a route across the galaxy, then fight raiders in 3D by typing commands. No fast reflexes needed.",
+    "description": "Clear a 6x6 galaxy of raiders in 30 days. Pick a sector on the map, spend energy to warp, and fight turn by turn in a 3D view by typing commands: PHA (phasers), TOR (torpedoes), SHD (shields), EVA (evade), RET (retreat). Number keys 4-8 are shortcuts. Starbases refill energy and torpedoes. The warbird flagship warns you before a heavy attack.",
+    "locales": {
+      "ja": {
+        "summary": "銀河を進路計画で巡り、3Dの戦闘はコマンドを打って戦う。素早い操作は不要。"
+      },
+      "zh-CN": {
+        "summary": "在银河中规划航线,用输入指令的方式进行3D战斗。无需快速操作。"
+      }
+    },
+    "icon": "assets/icon.png",
+    "screenshots": [
+      "screenshot/title.png",
+      "screenshot/map.png",
+      "screenshot/battle1.png",
+      "screenshot/battle2.png"
+    ],
+    "categories": [
+      "Games"
+    ],
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": false,
+      "additional_hardware": false,
+      "background_service": false,
+      "external_display": false
+    },
+    "author": {
+      "display_name": "Tetsuharu Fujiki"
+    },
+    "license": "MIT",
+    "share_code": "NPTL"
+  }
+}

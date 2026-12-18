@@ -1,0 +1,63 @@
+/* デスクトップ用(開発・試遊)。実機は platform_linux.c */
+#include "platform.h"
+#include <SDL.h>
+#include <ctype.h>
+
+static SDL_Window *win;
+static SDL_Renderer *ren;
+static SDL_Texture *tex;
+static unsigned held_bits;
+
+int pf_init(void) {
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) return -1;
+    win = SDL_CreateWindow("Nova Patrol", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SCR_W * 3, SCR_H * 3, 0);
+    ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC);
+    SDL_RenderSetLogicalSize(ren, SCR_W, SCR_H);
+    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, SCR_W, SCR_H);
+    SDL_StartTextInput();
+    return win && ren && tex ? 0 : -1;
+}
+void pf_shutdown(void) { SDL_Quit(); }
+
+static unsigned bit_for(SDL_Keycode k) {
+    switch (k) {
+    case SDLK_UP: return IN_UP;
+    case SDLK_DOWN: return IN_DOWN;
+    case SDLK_LEFT: return IN_LEFT;
+    case SDLK_RIGHT: return IN_RIGHT;
+    case SDLK_RETURN: case SDLK_KP_ENTER: return IN_OK;
+    case SDLK_ESCAPE: return IN_ESC;
+    case SDLK_BACKSPACE: return IN_BACK;
+    case SDLK_4: return IN_K4;
+    case SDLK_5: return IN_K5;
+    case SDLK_6: return IN_K6;
+    case SDLK_7: return IN_K7;
+    case SDLK_8: return IN_K8;
+    default: return 0;
+    }
+}
+
+int pf_poll(PfIn *in) {
+    SDL_Event e;
+    int quit = 0;
+    in->ntext = 0;
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) quit = 1;
+        else if (e.type == SDL_KEYDOWN) held_bits |= bit_for(e.key.keysym.sym);
+        else if (e.type == SDL_KEYUP) held_bits &= ~bit_for(e.key.keysym.sym);
+        else if (e.type == SDL_TEXTINPUT) {
+            for (const char *p = e.text.text; *p && in->ntext < 8; p++)
+                if (isalnum((unsigned char)*p) || *p == ' ') in->text[in->ntext++] = *p;
+        }
+    }
+    in->held = held_bits;
+    return quit;
+}
+void pf_present(const Frame *f) {
+    SDL_UpdateTexture(tex, 0, f->px, SCR_W * 2);
+    SDL_RenderClear(ren);
+    SDL_RenderCopy(ren, tex, 0, 0);
+    SDL_RenderPresent(ren);
+}
+void pf_sleep_ms(unsigned ms) { SDL_Delay(ms); }
+unsigned pf_ms(void) { return SDL_GetTicks(); }

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# arm64 の deb を作る。ビルドは arm64 の Debian コンテナの中で行う(Docker が必要)。
+# 使い方: scripts/build-deb.sh   → dist/nova-patrol_<version>-1_arm64.deb
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+NAME="nova-patrol"
+VERSION="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/app-builder.json" | head -n1)"
+WORK="$ROOT/build"
+PKG="$WORK/pkg"
+
+mkdir -p "$WORK" "$ROOT/dist"
+rm -rf "$PKG"
+
+docker run --rm --platform linux/arm64 -v "$ROOT":/src -w /src debian:bookworm-slim bash -c '
+  set -e
+  apt-get update -qq >/dev/null
+  apt-get install -y -qq gcc make libc6-dev >/dev/null
+  make device CC=gcc CFLAGS="-O2 -std=c11"
+  mkdir -p build
+  mv nova-patrol build/nova-patrol-arm64
+'
+
+install -d "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/APPLaunch/applications" "$PKG/usr/share/APPLaunch/share/images"
+install -m 0755 "$WORK/nova-patrol-arm64" "$PKG/usr/bin/$NAME"
+install -m 0644 "$ROOT/assets/icon.png" "$PKG/usr/share/APPLaunch/share/images/$NAME.png"
+cat > "$PKG/usr/share/APPLaunch/applications/$NAME.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Nova Patrol
+Comment=Turn-based command-style 3D space game
+Exec=/usr/bin/$NAME
+Icon=share/images/$NAME.png
+Terminal=false
+Categories=Game;
+StartupNotify=false
+EOF
+cat > "$PKG/DEBIAN/control" <<EOF
+Package: $NAME
+Version: $VERSION-1
+Section: games
+Priority: optional
+Architecture: arm64
+Depends: libc6
+Maintainer: Tetsuharu Fujiki <noreply@example.invalid>
+Description: Nova Patrol, a turn-based command-style 3D space game
+ Plan a route across a galaxy and fight raiders by typing commands.
+ Draws straight to the framebuffer; no network access.
+EOF
+
+dpkg-deb --root-owner-group --build "$PKG" "$ROOT/dist/${NAME}_${VERSION}-1_arm64.deb"
+echo "作成: dist/${NAME}_${VERSION}-1_arm64.deb"
