@@ -28,6 +28,7 @@ static const Policy POLICIES[] = {
     /* name      scout base_e base_h rescue ev  sh_ch sh_pre dc  pow  rng torp ret */
     {"rusher",     0,  110,   40,    1,    1,   0,    0,    0,  1.0f, 1,  1,   0},
     {"balanced",   1,  130,   60,    1,    2,   1,    0,   45,  1.0f, 1,  1,   0},
+    {"guarded",    1,  130,   60,    1,    2,   1,    1,   60,  1.0f, 1,  1,   0},   /* balanced に、戦闘中の守りだけを足したもの */
     {"turtle",     1,  170,   75,    1,    2,   1,    1,   70,  1.0f, 1,  1,  35},
     {"novice",     0,   60,   30,    0,    0,   0,    0,    0,  1.5f, 0,  0,   0},
 };
@@ -214,7 +215,7 @@ static void set_tune(const char *kv) {
 #define T(name) if (!strcmp(k, #name)) { game_tune.name = v; return; }
     T(days) T(raider_dmg) T(heavy_dmg) T(charge_dmg) T(hit_near) T(hit_far) T(hit_near_evade) T(hit_far_evade)
     T(phaser_x10) T(shield_cost_x10) T(dc_cost) T(dc_heal) T(stock_base) T(stock_start) T(stock_max)
-    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull)
+    T(event_unknown_pct) T(event_known_pct) T(siege_pct) T(siege_days) T(reinforce_every) T(raider_hp) T(heavy_hp) T(warp_energy) T(wreck_days) T(wreck_hull) T(shield_absorb_x10) T(shield_regen) T(shield_free)
 #undef T
     fprintf(stderr, "unknown tune: %s\n", k);
     exit(2);

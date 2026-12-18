@@ -220,7 +220,9 @@ static int test_menu_keys(void) {
 static int test_level_brief_record(void) {
     static Game g;
     game_init(&g, 9);
-    feed(&g, "C", 0, 1); int a = g.lvl == LV_HARD;
+    int a0 = g.lvl == LV_EASY;   /* 初回は EASY */
+    g.lvl = LV_NORMAL;
+    feed(&g, "C", 0, 1); int a = a0 && g.lvl == LV_HARD;
     feed(&g, "Z", 0, 1); feed(&g, "Z", 0, 1); int b = g.lvl == LV_EASY;
     feed(&g, "", IN_RIGHT, 1); int c = g.lvl == LV_NORMAL;
     int d = game_start_days(&g) == game_tune.days;

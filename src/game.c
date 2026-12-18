@@ -7,25 +7,26 @@
 
 Tune game_tune = {
     .days = 26,
-    .raider_dmg = 28, .heavy_dmg = 28, .charge_dmg = 50,
+    .raider_dmg = 40, .heavy_dmg = 40, .charge_dmg = 70,
     .hit_near = 85, .hit_far = 45, .hit_near_evade = 35, .hit_far_evade = 15,
-    .phaser_x10 = 20, .shield_cost_x10 = 5,
+    .phaser_x10 = 20, .shield_cost_x10 = 10,
     .dc_cost = 15, .dc_heal = 20,
     .stock_base = 2, .stock_start = 3, .stock_max = 4,
     .event_unknown_pct = 40, .event_known_pct = 40,
     .siege_pct = 14, .siege_days = 6, .reinforce_every = 8,
     .raider_hp = 40, .heavy_hp = 150,
     .warp_energy = 5, .wreck_days = 4, .wreck_hull = 30,
+    .shield_absorb_x10 = 10, .shield_regen = 0, .shield_free = 1,
 };
 
 #define FOCAL 150.0f
 #define CX 160
 
 /* 難易度: 期限と、敵の弾の威力に足し引きする(NORMAL が調整表のとおり) */
-static const int LV_DAYS[LV_COUNT] = {4, 0, -4};
-static const int LV_RAIDER[LV_COUNT] = {-6, 0, 4};
-static const int LV_HEAVY[LV_COUNT] = {-4, 0, 4};
-static const int LV_CHARGE[LV_COUNT] = {-6, 0, 6};
+static const int LV_DAYS[LV_COUNT] = {4, 0, -2};
+static const int LV_RAIDER[LV_COUNT] = {-10, 0, 10};
+static const int LV_HEAVY[LV_COUNT] = {-10, 0, 10};
+static const int LV_CHARGE[LV_COUNT] = {-15, 0, 15};
 static const int LV_SCORE_PCT[LV_COUNT] = {70, 100, 130};
 
 int game_start_days(const Game *g) { return game_tune.days + LV_DAYS[g->lvl]; }
@@ -426,7 +427,7 @@ static void event_resolve(Game *g, int yes) {
 void game_init(Game *g, unsigned seed) {
     Game keep = *g;   /* 音の設定、難易度、記録はタイトルに戻っても残す */
     memset(g, 0, sizeof *g);
-    g->mute = keep.mute; g->lvl = keep.lvl_set ? keep.lvl : LV_NORMAL; g->lvl_set = 1;   /* 初めは NORMAL */
+    g->mute = keep.mute; g->lvl = keep.lvl_set ? keep.lvl : LV_EASY; g->lvl_set = 1;   /* 初めは EASY */
     memcpy(g->rec_best, keep.rec_best, sizeof g->rec_best);
     memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
     memcpy(g->rec_clear, keep.rec_clear, sizeof g->rec_clear);
@@ -505,8 +506,10 @@ static void save_battle(Game *g) {
 /* シールドが先に減り、足りない分が船体に通る */
 static void hurt(Game *g, int dmg) {
     g->last_hit = g->tick;
-    if (g->shield >= dmg) g->shield -= dmg;
-    else { g->hull -= dmg - g->shield; g->shield = 0; }
+    int cap = g->shield * game_tune.shield_absorb_x10 / 10;   /* いまのシールドが受けきれる威力 */
+    if (cap >= dmg) g->shield -= (dmg * 10 + game_tune.shield_absorb_x10 - 1) / game_tune.shield_absorb_x10;
+    else { g->hull -= dmg - cap; g->shield = 0; }
+    if (g->shield < 0) g->shield = 0;
     if (g->hull < 0) g->hull = 0;
     if (g->tut && g->hull < 40) g->hull = 40;
     if (g->hull < g->min_hull) g->min_hull = g->hull;
@@ -605,6 +608,7 @@ static void enemy_phase(Game *g) {
         else enemy_fire(g, e, enemy_dmg(g, e, 0));
     }
     g->evading = 0;
+    if (game_tune.shield_regen > 0 && g->shield > 0 && g->shield < 100) g->shield = g->shield + game_tune.shield_regen > 100 ? 100 : g->shield + game_tune.shield_regen;
     g->turn++;
 }
 
@@ -691,7 +695,7 @@ static void exec_command(Game *g, const char *line) {
         vox(g, VOX_SHIELDS_UP, 0);
         snprintf(m, sizeof m, "SHIELDS UP TO %d", g->shield);
         say(g, m, 70);
-        enemy_phase(g);
+        if (!game_tune.shield_free) enemy_phase(g);   /* 張るだけなら、敵の番は進まない設定もある */
     } else if (!strncmp(c, "EVA", 3)) {
         if (g->energy < 5) { sfx(g, SFX_ERROR); say(g, "NEED 5 ENERGY", 70); return; }
         g->energy -= 5; g->evading = 1; g->last_cmd = 4;
@@ -727,13 +731,13 @@ static void battle_tick(Game *g, const Input *in) {
         bo->life--;
         bo->p = add(bo->p, bo->v);
         if (bo->dmg > 0 && len(sub(bo->p, g->pos)) < 3.5f) {
-            int sh_before = g->shield;
+            int held = g->shield * game_tune.shield_absorb_x10 / 10 >= bo->dmg;   /* シールドで受けきれたか */
             hurt(g, bo->dmg);
             bo->life = 0;
             burst(g, add(g->pos, v3(0, 0, 4)), 8, RGB(255, 120, 60), RGB(255, 255, 255));
-            sfx(g, sh_before >= bo->dmg ? SFX_SHIELD_HIT : SFX_HULL_HIT);
+            sfx(g, held ? SFX_SHIELD_HIT : SFX_HULL_HIT);
             if (g->hull <= 35 && g->hull > 0 && !g->vox_hull) { g->vox_hull = 1; vox(g, VOX_HULL_CRIT, 1); }
-            say(g, sh_before >= bo->dmg ? "SHIELDS HIT" : "HULL HIT!", 50);
+            say(g, held ? "SHIELDS HIT" : "HULL HIT!", 50);
         }
         if (bo->life > 0) bolts++;
     }
@@ -1422,7 +1426,7 @@ static const char *const TUT_TEXT[TUT_LAST + 1] = {
     "THIS IS A BATTLE. ENEMIES ARE NUMBERED|THE YELLOW FRAME IS YOUR TARGET|PRESS ENTER",
     "TYPE PHA AND PRESS ENTER|TO FIRE PHASERS|LEFT/RIGHT CHANGES THE TARGET",
     "PRESS 5 TO FIRE A TORPEDO|STRONG, BUT YOU HAVE FEW",
-    "PRESS 6 TO RAISE SHIELDS|SHD 20 SPENDS 10 ENERGY",
+    "PRESS 6 TO RAISE SHIELDS|SHD 20 SPENDS 20 ENERGY|IT DOES NOT USE UP YOUR TURN",
     "PRESS 7 TO EVADE|ENEMIES MISS MORE OFTEN",
     "NOW DESTROY THE RAIDERS|THEY FIGHT BACK. USE SHD",
     "WELL DONE. PRESS 8 TO|RETURN TO THE MAP",

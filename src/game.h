@@ -24,7 +24,8 @@ typedef struct {
     int event_unknown_pct, event_known_pct;     /* イベントが起きる確率(%)。調べていない宙域 / 調べ済みの宙域 */
     int siege_pct, siege_days, reinforce_every; /* 基地の包囲、増援の間隔(日) */
     int raider_hp, heavy_hp;
-    int warp_energy, wreck_days, wreck_hull;                            /* ワープ 1 マスのエネルギー */
+    int warp_energy, wreck_days, wreck_hull;
+    int shield_absorb_x10, shield_regen, shield_free;        /* シールド 1 点が受ける威力(10 倍。10 で等倍)、敵の番ごとの自然回復 */                            /* ワープ 1 マスのエネルギー */
 } Tune;
 extern Tune game_tune;
 
