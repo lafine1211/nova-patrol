@@ -764,6 +764,8 @@ static void save_battle(Game *g) {
         if (g->en[i].alive) { n++; h += g->en[i].heavy; }
     g->gal_n[g->cur] = (unsigned char)n;
     g->gal_heavy[g->cur] = h ? 1 : 0;
+    memset(g->en, 0, sizeof g->en);   /* 離れた戦闘の敵艦や弾が、次のワープの画面に残らないように */
+    memset(g->bolt, 0, sizeof g->bolt);
 }
 
 /* シールドが先に減り、足りない分が船体に通る */

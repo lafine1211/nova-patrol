@@ -641,6 +641,17 @@ static int test_sound_files(void) {
     return !missing;
 }
 
+/* 戦闘の頭から撤退したら、次のワープの画面に敵艦が残らない */
+static int test_retreat_clears(void) {
+    static Game g;
+    if (!ch_battle(&g, CH_QUICK, 10)) return 0;
+    int a = game_enemies_left(&g) == 1;
+    for (int i = 0; i < 40 && g.state == ST_PLAY; i++) feed(&g, "RET", IN_OK, 3);
+    int b = g.state == ST_MAP && g.gal_n[g.cur] == 1;                 /* 敵は銀河の側に戻る */
+    int c = game_enemies_left(&g) == 0;                               /* 画面の側には残らない */
+    return a && b && c;
+}
+
 int main(void) {
     int n = 30, careful = 0, careless = 0;
     for (unsigned s = 1; s <= (unsigned)n; s++) careful += run(s, 1, 30 * 900, s <= 12);
@@ -686,5 +697,6 @@ int main(void) {
     int medic_ok = test_medic();
     int chal_ok = test_challenge();
     int story_ok = test_story();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && ja_ok && ja2_ok && feat_ok && medic_ok && chal_ok && story_ok) ? 0 : 1;
+    int retreat_ok = test_retreat_clears();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && ja_ok && ja2_ok && feat_ok && medic_ok && chal_ok && story_ok && retreat_ok) ? 0 : 1;
 }
