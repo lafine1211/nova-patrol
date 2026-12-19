@@ -84,12 +84,22 @@ int game_snapshot_info(const void *in, size_t n, int *days, int *enemies, int *l
     *days = s->g.days; *enemies = game_enemies_total(&s->g); *lvl = s->g.lvl;
     return 1;
 }
+/* 音の設定は、タイトルに戻っても、途中の保存を読んでも変えない。初めは BGM 5、SE 7、VOICE 7(すべて ON) */
+static void snd_keep(Game *g, const Game *keep) {
+    static const int DEF[3] = {5, 7, 7};
+    for (int i = 0; i < 3; i++) {
+        g->snd_on[i] = keep->snd_set ? keep->snd_on[i] : 1;
+        g->snd_vol[i] = keep->snd_set ? keep->snd_vol[i] : DEF[i];
+    }
+    g->snd_set = 1;
+}
 int game_restore(Game *g, const void *in, size_t n) {
     if (!snap_ok(in, n)) return 0;
     const Snap *s = in;
     Game keep = *g;
     *g = s->g;
     g->mute = keep.mute; g->lang = keep.lang; g->today = keep.today;
+    snd_keep(g, &keep);
     g->lvl = keep.lvl; g->lvl_set = keep.lvl_set;
     memcpy(g->rec_best, keep.rec_best, sizeof g->rec_best);
     memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
@@ -101,14 +111,14 @@ int game_restore(Game *g, const void *in, size_t n) {
 }
 int game_in_progress(const Game *g) {
     if (g->tut || g->demo) return 0;
-    int st = g->state == ST_PAUSE ? g->prev_state : g->state;
+    int st = g->state == ST_PAUSE || (g->state == ST_SETTINGS && g->set_back == ST_PAUSE) ? g->prev_state : g->state;
     return st == ST_MAP || st == ST_PLAY || st == ST_EVENT || st == ST_REFIT || st == ST_WARP;
 }
 
 /* いまの場面に合う曲。ボスがいれば重い曲、船体が危なければ警報のような曲 */
 const char *game_music(const Game *g) {
-    if (g->mute) return "";
-    int st = g->state == ST_PAUSE ? g->prev_state : g->state;
+    if (g->mute || !g->snd_on[0] || g->snd_vol[0] == 0) return "";
+    int st = g->state == ST_PAUSE || (g->state == ST_SETTINGS && g->set_back == ST_PAUSE) ? g->prev_state : g->state;
     switch (st) {
     case ST_WIN: case ST_LOSE: return "";   /* ファンファーレだけ */
     case ST_PLAY: {
@@ -140,6 +150,7 @@ void game_record_get(const Game *g, int *v) {
     v[k++] = g->rs.kills; v[k++] = g->rs.warbirds; v[k++] = g->rs.saved; v[k++] = g->rs.streak; v[k++] = g->rs.sbest;
     v[k++] = g->rs.bonus_done; v[k++] = g->rs.bonus_total;
     v[k++] = g->lang + 1;   /* 0 は、まだ選んでいない */
+    for (int i = 0; i < 3; i++) { v[k++] = g->snd_on[i] ? 2 : 1; v[k++] = g->snd_vol[i] + 1; }   /* 0 は、まだ選んでいない */
 }
 static int nn_(int x) { return x < 0 ? 0 : x; }   /* 負の値は 0 にする。引数は 1 回だけ評価される */
 void game_record_set(Game *g, const int *v) {
@@ -157,6 +168,11 @@ void game_record_set(Game *g, const int *v) {
     g->rs.kills = nn_(v[k]); g->rs.warbirds = nn_(v[k + 1]); g->rs.saved = nn_(v[k + 2]); g->rs.streak = nn_(v[k + 3]); g->rs.sbest = nn_(v[k + 4]);
     g->rs.bonus_done = nn_(v[k + 5]); g->rs.bonus_total = nn_(v[k + 6]);
     if (v[k + 7] > 0) g->lang = v[k + 7] - 1 < LANG_COUNT ? v[k + 7] - 1 : LANG_EN;
+    for (int i = 0; i < 3; i++) {
+        int on = v[k + 8 + i * 2], vol = v[k + 9 + i * 2];
+        if (on > 0) g->snd_on[i] = on == 2;
+        if (vol > 0) g->snd_vol[i] = vol - 1 > 10 ? 10 : vol - 1;
+    }
 }
 void game_set_today(Game *g, int ymd) { g->today = ymd; }
 /* 毎日の銀河の番号。同じ日は、誰が遊んでも同じ */
@@ -271,7 +287,8 @@ static int project(V3 c, float *sx, float *sy) {
 static const struct { int pr, pg, pb; } PCOL[3] = {{70, 130, 210}, {200, 130, 70}, {120, 190, 110}};
 
 static void sfx(Game *g, int id) {
-    if (g->mute || g->nsfx >= 8) return;
+    int c = id >= VOX_RED_ALERT ? 2 : 1;   /* 音声か効果音か */
+    if (g->mute || g->nsfx >= 8 || !g->snd_on[c] || g->snd_vol[c] == 0) return;
     g->sfx[g->nsfx++] = (unsigned char)id;
 }
 
@@ -281,6 +298,12 @@ static void vox(Game *g, int id, int urgent) {
     g->vox_cd = 75;
     sfx(g, id);
 }
+
+int game_sfx_vol(const Game *g, int id) {
+    int c = id >= VOX_RED_ALERT ? 2 : 1;
+    return g->snd_on[c] ? g->snd_vol[c] * 10 : 0;
+}
+int game_music_vol(const Game *g) { return g->snd_on[0] ? g->snd_vol[0] * 7 : 0; }
 
 int game_take_sfx(Game *g) {
     if (g->nsfx == 0) return 0;
@@ -675,6 +698,7 @@ void game_init(Game *g, unsigned seed) {
     Game keep = *g;   /* 音の設定、難易度、記録はタイトルに戻っても残す */
     memset(g, 0, sizeof *g);
     g->mute = keep.mute; g->lang = keep.lang; g->lvl = keep.lvl_set ? keep.lvl : LV_EASY; g->lvl_set = 1;   /* 初めは EASY */
+    snd_keep(g, &keep);
     memcpy(g->rec_best, keep.rec_best, sizeof g->rec_best);
     memcpy(g->rec_rank, keep.rec_rank, sizeof g->rec_rank);
     memcpy(g->rec_clear, keep.rec_clear, sizeof g->rec_clear);
@@ -1417,6 +1441,7 @@ static void update_core(Game *g, const Input *in) {
                 if (ch == 'F') up = 1;
                 if (ch == 'X') down = 1;
                 if (ch == 'R') { g->state = ST_STATS; sfx(g, SFX_SELECT); }   /* 記録 */
+                if (ch == 'S') { g->set_back = ST_TITLE; g->set_sel = 0; g->state = ST_SETTINGS; sfx(g, SFX_SELECT); }   /* 設定 */
                 if (ch == 'G') { g->lang = (g->lang + 1) % LANG_COUNT; lang_set(g->lang); g->rec_dirty = 1; sfx(g, SFX_MOVE); }   /* 言語 */
                 if (ch == 'Z') { g->lvl = (g->lvl + LV_COUNT - 1) % LV_COUNT; sfx(g, SFX_MOVE); }
                 if (ch == 'C') { g->lvl = (g->lvl + 1) % LV_COUNT; sfx(g, SFX_MOVE); }
@@ -1438,6 +1463,39 @@ static void update_core(Game *g, const Input *in) {
         }
         else if (in->pressed & IN_ESC) g->quit = 1;
         break;
+    case ST_SETTINGS: {   /* 設定: 言語と、BGM / SE / VOICE ごとの ON/OFF と音量 */
+        g->tick++;
+        int up = (in->pressed & IN_UP) != 0, down = (in->pressed & IN_DOWN) != 0, left = (in->pressed & IN_LEFT) != 0, right = (in->pressed & IN_RIGHT) != 0;
+        int toggle = (in->pressed & IN_OK) != 0;
+        for (int i = 0; i < in->ntext; i++) {
+            int ch = toupper((unsigned char)in->text[i]);
+            if (ch == 'F') up = 1;
+            if (ch == 'X') down = 1;
+            if (ch == 'Z') left = 1;
+            if (ch == 'C') right = 1;
+        }
+        if (up) g->set_sel = (g->set_sel + 3) % 4;
+        if (down) g->set_sel = (g->set_sel + 1) % 4;
+        int s = g->set_sel - 1;   /* 音の欄の番号。-1 は言語 */
+        if (s < 0) {
+            if (left || right || toggle) {
+                g->lang = (g->lang + (left ? LANG_COUNT - 1 : 1)) % LANG_COUNT;
+                lang_set(g->lang); g->rec_dirty = 1; sfx(g, SFX_MOVE);
+            } else if (up || down) sfx(g, SFX_MOVE);
+        } else {
+            int before_on = g->snd_on[s], before_vol = g->snd_vol[s];
+            if (left && g->snd_vol[s] > 0) g->snd_vol[s]--;
+            if (right && g->snd_vol[s] < 10) g->snd_vol[s]++;
+            if (toggle) g->snd_on[s] = !g->snd_on[s];
+            if (g->snd_on[s] != before_on || g->snd_vol[s] != before_vol) {
+                g->rec_dirty = 1;
+                if (s == 1) sfx(g, SFX_SELECT);        /* 鳴らして、音量を確かめられる */
+                else if (s == 2) { g->vox_cd = 0; vox(g, VOX_TORPEDO, 1); }
+            } else if (up || down) sfx(g, SFX_MOVE);
+        }
+        if (in->pressed & (IN_ESC | IN_BACK)) { g->state = g->set_back; sfx(g, SFX_SELECT); }
+        break;
+    }
     case ST_STATS:
         g->tick++;
         if (in->pressed & (IN_OK | IN_ESC | IN_BACK)) { g->state = ST_TITLE; sfx(g, SFX_SELECT); }
@@ -1530,7 +1588,7 @@ static void update_core(Game *g, const Input *in) {
             {
                 int ch = toupper((unsigned char)in->text[i]);
                 if (ch == 'A') { g->autop = !g->autop; g->demo = 0; g->ai_wait = 30; }
-                if (ch == 'M') { g->mute = !g->mute; if (!g->mute) sfx(g, SFX_SELECT); }
+                if (ch == 'S') { g->set_back = ST_PAUSE; g->set_sel = 0; g->state = ST_SETTINGS; sfx(g, SFX_SELECT); }   /* 設定 */
             }
         if (in->pressed & (IN_OK | IN_K6)) g->state = g->prev_state;
         else if (in->pressed & IN_ESC) g->quit = 1;
@@ -2419,9 +2477,39 @@ static void draw_stats(const Game *g, Frame *f) {
     gfx_text_center(f, T("ENTER: BACK"), CX, 153, 1, RGB(255, 210, 120));
 }
 
+static void draw_settings(const Game *g, Frame *f) {
+    gfx_rect(f, 0, 0, SCR_W, SCR_H, RGB(4, 6, 16));
+    gfx_read_center(f, T("SETTINGS"), CX, 6, 18, RGB(255, 255, 255));
+    static const char *const SET_NAME[4] = {"LANGUAGE", "BGM", "SE", "VOICE"};
+    for (int i = 0; i < 4; i++) {
+        int y = 32 + i * 28, sel = i == g->set_sel;
+        if (sel) { gfx_rect(f, 14, y - 5, 292, 25, RGB(18, 30, 62)); gfx_frame_rect(f, 14, y - 5, 292, 25, RGB(110, 140, 220)); }
+        gfx_read(f, T(SET_NAME[i]), 24, y, 13, sel ? RGB(255, 230, 120) : RGB(190, 205, 235));
+        if (i == 0) {
+            char lb[40];
+            snprintf(lb, sizeof lb, "< %s >", g->lang == LANG_JA ? T("JAPANESE") : T("ENGLISH"));
+            gfx_read(f, lb, 100, y, 13, RGB(255, 255, 255));
+            continue;
+        }
+        int s = i - 1, on = g->snd_on[s];
+        gfx_read(f, on ? T("ON") : T("OFF"), 100, y, 13, on ? RGB(120, 230, 150) : RGB(150, 120, 120));
+        for (int k = 0; k < 10; k++) {
+            uint16_t c = !on ? RGB(50, 54, 70) : k < g->snd_vol[s] ? RGB(90, 180, 255) : RGB(30, 40, 66);
+            gfx_rect(f, 150 + k * 12, y + 2, 10, 10, c);
+        }
+        char nb[8];
+        snprintf(nb, sizeof nb, "%d", g->snd_vol[s]);
+        gfx_read(f, nb, 280, y, 13, on ? RGB(255, 255, 255) : RGB(120, 120, 140));
+    }
+    const char *ft = T("F/X:SELECT Z/C:CHANGE ENTER:ON/OFF ESC:BACK");
+    if (gfx_ttf_ready() && gfx_read_width(ft, 11) <= 314) gfx_read_center(f, ft, CX, 148, 11, RGB(255, 210, 120));
+    else gfx_text_center(f, ft, CX, 152, 1, RGB(255, 210, 120));
+}
+
 void game_render(const Game *g, Frame *f) {
     lang_set(g->lang);
     if (g->state == ST_STATS) { draw_stats(g, f); return; }
+    if (g->state == ST_SETTINGS) { draw_settings(g, f); return; }
     if (g->state == ST_TITLE) {
         Game t = *g;
         t.yaw = g->tick * 0.006f; t.pitch = sinf(g->tick * 0.01f) * 0.2f; t.has_base = 0;
@@ -2467,7 +2555,7 @@ void game_render(const Game *g, Frame *f) {
             gfx_read_center(f, dm, CX, n == 5 ? 127 : 126, 11, RGB(180, 198, 235));
         }
         {
-            const char *ft = T("F/X:MOVE Z/C:LEVEL R:RECS G:LANG ENTER:GO ESC:QUIT");
+            const char *ft = T("F/X:MOVE Z/C:LEVEL R:RECS S:SETTINGS ESC:QUIT");
             if (gfx_ttf_ready() && gfx_read_width(ft, 11) <= 314) gfx_read_center(f, ft, CX, 150, 11, RGB(180, 198, 235));
             else gfx_text_center(f, ft, CX, 153, 1, RGB(170, 190, 230));
         }
@@ -2503,7 +2591,7 @@ void game_render(const Game *g, Frame *f) {
     }
     if (g->state == ST_PAUSE) {
         char b[160];
-        snprintf(b, sizeof b, T("A: AUTO %s   M: SOUND %s"), g->autop ? T("ON") : T("OFF"), g->mute ? T("OFF") : T("ON"));
+        snprintf(b, sizeof b, T("A: AUTO %s   S: SETTINGS"), g->autop ? T("ON") : T("OFF"));
         overlay(f, T("PAUSED"), b, (g->tut || g->demo) ? T("ENTER: RESUME  ESC: QUIT") : T("ENTER: RESUME  ESC: SAVE, QUIT"));
     }
     if (g->toast_t > 0 && (g->state == ST_MAP || g->state == ST_PLAY)) {   /* 勲章の知らせ */

@@ -8,7 +8,7 @@ No fast reflexes needed. The story, names, shapes and screens are all original.
 
 ## Modes
 
-On the title screen, use F / X (up / down; the arrow keys work too) and Enter. Z / C (or the left / right arrows) choose the level, and G switches the display language (Japanese / English).
+On the title screen, use F / X (up / down; the arrow keys work too) and Enter. Z / C (or the left / right arrows) choose the level, and S opens the settings (display language and sound).
 
 - **CONTINUE**: appears first, only when a suspended game exists. Resumes where you left off, at the level you saved.
 - **START GAME**: the real game. A mission briefing (number of raiders, deadline) comes first.
@@ -16,11 +16,12 @@ On the title screen, use F / X (up / down; the arrow keys work too) and Enter. Z
 - **TUTORIAL**: follow the on-screen guide to learn the map, warping, and `PHA` / `TOR` / `SHD` / `EVA` / `RET` by actually using them.
   It starts with a safe battle where enemies do not fire back; only the last fight fights back.
 - **AUTOPLAY DEMO**: an AI picks routes and types commands one character at a time. Press any key to return to the title. It also returns to the title by itself when it finishes.
-- **Sound effects**: synthesized effects and alarms. Press `M` on the pause screen (Esc) to turn sound on and off.
+- **Sound effects**: synthesized effects and alarms.
 - **Voice**: a male English voice with 19 lines (`Red alert`, `Torpedo away`, `Warbird charging. Raise shields`, `Warbird destroyed`, `Locked on. Evade`, and more).
-  Voice lines do not overlap in quick succession; urgent ones win. `M` mutes them together with the effects.
-- **Music**: four original tracks (galaxy map, battle, flagship battle, hull in danger) that switch with the situation. On the device they play through PipeWire's `pw-play`. `M` mutes them too.
-- **Display language**: English and Japanese. Press `G` on the title screen to switch (the choice is saved with your records). On the first launch it starts in Japanese if the environment language is Japanese (for example `LANG=ja_JP.UTF-8`). The voice stays English.
+  Voice lines do not overlap in quick succession; urgent ones win.
+- **Music**: four original tracks (galaxy map, battle, flagship battle, hull in danger) that switch with the situation. On the device they play through PipeWire's `pw-play`.
+- **Settings**: press `S` on the title screen or on the pause screen (Esc). You can set the display language (Japanese / English) and, for music, sound effects and voice separately, on / off and volume (0-10). Settings are saved with your records.
+- **Display language**: English and Japanese, set in the settings. On the first launch it starts in Japanese if the environment language is Japanese (for example `LANG=ja_JP.UTF-8`). The voice stays English.
 - **Text rendering**: text is drawn smoothly with the device's system font **Noto Sans CJK JP** (the `fonts-noto-cjk` package). It picks the Japanese face, so Japanese text uses Japanese glyph forms, not Chinese ones.
   All on-screen text is drawn this way (only the large title logo and the big score digits are bitmap). Without the system font, everything is drawn with the bitmap fonts (Misaki for Japanese).
 - Autoplay during a game: press `A` on the pause screen. While it is on, `AUTO` shows at the lower right.

@@ -96,8 +96,8 @@ int main(void) {
             rec_save(rv, RECORD_N);
             game.rec_dirty = 0;
         }
-        for (int id; (id = game_take_sfx(&game)) != 0;) pf_sound(game_sfx_name(id));
-        pf_music(game_music(&game));
+        for (int id; (id = game_take_sfx(&game)) != 0;) pf_sound(game_sfx_name(id), game_sfx_vol(&game, id));
+        pf_music(game_music(&game), game_music_vol(&game));
         if (game_wants_quit(&game)) break;
         game_render(&game, &frame);
         pf_present(&frame);

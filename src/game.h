@@ -52,7 +52,7 @@ enum { SFX_NONE, SFX_MOVE, SFX_SELECT, SFX_ERROR, SFX_PHASER, SFX_TORPEDO, SFX_H
        VOX_SECTOR_CLEAR, VOX_WARPING, VOX_DOCKING, VOX_COMPLETE, VOX_FAILED, VOX_BASE_ATTACK, VOX_REINFORCE, VOX_AMBUSH, VOX_ALLY, VOX_WARBIRD, VOX_LOCK_ON,
        SFX_COUNT };
 
-enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF, ST_REFIT, ST_STATS };
+enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_WARP, ST_WIN, ST_LOSE, ST_MAP, ST_EVENT, ST_BRIEF, ST_REFIT, ST_STATS, ST_SETTINGS };
 
 /* 宙域の特徴 */
 enum { FT_NONE, FT_NEBULA, FT_ASTEROID, FT_STORM };
@@ -106,6 +106,7 @@ typedef struct {
     /* モード: タイトルのメニュー、チュートリアル、オートプレイ(デモ) */
     int menu, tut, autop, demo, last_cmd, end_t, ai_wait, ai_pos, ai_len;
     char ai_cmd[16];
+    int snd_set, snd_on[3], snd_vol[3], set_sel, set_back;   /* 設定画面。音: 0=BGM 1=SE 2=VOICE(音量は 0〜10)。set_sel: 0=言語 1〜3=音 */
     int mute, nsfx, clear_said, vox_cd, vox_hull, vox_low;
     int ev_kind, ambush, ally_left, arrive_unknown;
     /* 難易度と記録(タイトルに戻っても残る) */
@@ -140,6 +141,8 @@ void game_new(Game *g);                   /* 新しい銀河で始める(銀河�
 void game_update(Game *g, const Input *in);
 void game_render(const Game *g, Frame *f);
 int game_wants_quit(const Game *g);
+int game_sfx_vol(const Game *g, int id);   /* 効果音・音声の音量(0〜100。鳴らさないなら 0) */
+int game_music_vol(const Game *g);           /* 曲の音量(0〜70) */
 int game_take_sfx(Game *g);                 /* 鳴らす音の ID を 1 つ取り出す(なければ 0) */
 const char *game_sfx_name(int id);          /* ファイル名(拡張子なし) */
 int game_enemies_left(const Game *g);     /* 戦闘中の宙域の敵 */
@@ -157,7 +160,7 @@ int game_rank_of(int raw, int lvl);                /* 倍率をかける前の�
 void game_record_get(const Game *g, int *v);    /* 記録 -> 保存用の数列(RECORD_N 個) */
 void game_record_set(Game *g, const int *v);
 #define RECORD_N_OLD (LV_COUNT * 3 + 3)   /* 古い保存の個数。足りない分は 0 として読む */
-#define RECORD_N (RECORD_N_OLD + LV_COUNT * 3 + 5 + 5 + 2 + 1)
+#define RECORD_N (RECORD_N_OLD + LV_COUNT * 3 + 5 + 5 + 2 + 1 + 6)
 /* 途中保存。ゲームの状態をそのまま取り出す(ファイルの読み書きは端末側) */
 size_t game_snapshot_size(void);
 void game_snapshot(const Game *g, void *out);

@@ -652,6 +652,60 @@ static int test_retreat_clears(void) {
     return a && b && c;
 }
 
+/* 設定: 言語と、BGM / SE / VOICE ごとの ON/OFF と音量。保存して、読み戻せる */
+static int test_settings(void) {
+    static Game g, h;
+    game_init(&g, 11); g.lang = LANG_EN;
+    int a = g.snd_on[0] && g.snd_on[1] && g.snd_on[2] && g.snd_vol[0] == 5 && g.snd_vol[1] == 7 && g.snd_vol[2] == 7;
+    int b = game_music_vol(&g) == 35 && game_sfx_vol(&g, SFX_MOVE) == 70 && game_sfx_vol(&g, VOX_TORPEDO) == 70;
+    feed(&g, "s", 0, 0);                                           /* タイトルの S で設定へ */
+    int c = g.state == ST_SETTINGS && g.set_sel == 0;
+    feed(&g, "", IN_RIGHT, 0);                                     /* 言語 */
+    int c2 = g.lang == LANG_JA && g.rec_dirty;
+    feed(&g, "", IN_LEFT, 0);
+    c2 = c2 && g.lang == LANG_EN;
+    feed(&g, "", IN_DOWN, 0);                                      /* BGM の音量 5 -> 7 */
+    feed(&g, "", IN_RIGHT, 0); feed(&g, "", IN_RIGHT, 0);
+    int d = g.set_sel == 1 && g.snd_vol[0] == 7 && game_music_vol(&g) == 49;
+    feed(&g, "", IN_DOWN, 0); feed(&g, "", IN_OK, 0);              /* SE を切る */
+    int e = g.set_sel == 2 && !g.snd_on[1] && game_sfx_vol(&g, SFX_MOVE) == 0;
+    while (game_take_sfx(&g)) {}
+    feed(&g, "", IN_UP, 0);                                        /* SE が切れているので、動かしても鳴らない */
+    feed(&g, "", IN_DOWN, 0);
+    int f = game_take_sfx(&g) == 0;
+    feed(&g, "", IN_DOWN, 0);                                      /* VOICE: 0 まで下げ、下限で止まる */
+    for (int i = 0; i < 12; i++) feed(&g, "", IN_LEFT, 0);
+    int k = g.set_sel == 3 && g.snd_vol[2] == 0 && game_sfx_vol(&g, VOX_TORPEDO) == 0;
+    for (int i = 0; i < 12; i++) feed(&g, "", IN_RIGHT, 0);       /* 上限は 10 */
+    int l = g.snd_vol[2] == 10 && game_sfx_vol(&g, VOX_TORPEDO) == 100;
+    feed(&g, "", IN_DOWN, 0);                                      /* 4 つ目の次は、先頭の言語に戻る */
+    int l2 = g.set_sel == 0;
+    feed(&g, "", IN_ESC, 0);
+    int m = g.state == ST_TITLE;
+    int rv[RECORD_N]; game_record_get(&g, rv);                     /* 保存して、別のゲームに読み戻す */
+    game_init(&h, 12); game_record_set(&h, rv);
+    int n = h.snd_vol[0] == 7 && !h.snd_on[1] && h.snd_vol[2] == 10 && h.snd_on[0] && h.snd_on[2];
+    int old[RECORD_N]; memset(old, 0, sizeof old);                 /* 古い保存(音の欄が 0)は、初期値のまま */
+    for (int q = 0; q < RECORD_N_OLD; q++) old[q] = rv[q];
+    static Game z; memset(&z, 0, sizeof z);
+    game_init(&z, 13); game_record_set(&z, old);
+    int o = z.snd_on[1] && z.snd_vol[0] == 5;
+    game_init(&h, 14); h.snd_on[0] = 0;                            /* BGM を切ると曲が止まる */
+    int p = game_music(&h)[0] == 0;
+    h.snd_on[0] = 1; h.snd_vol[0] = 0;
+    int q2 = game_music(&h)[0] == 0 && game_music_vol(&h) == 0;
+    game_init(&h, 15); h.snd_vol[1] = 3; game_init(&h, 16);        /* タイトルに戻っても、設定は残る */
+    int r = h.snd_vol[1] == 3;
+    /* 一時停止からも開け、戻ると一時停止に戻る */
+    game_init(&h, 17); game_new(&h); feed(&h, "", IN_OK, 130);
+    h.prev_state = ST_PLAY; h.state = ST_PAUSE;
+    feed(&h, "s", 0, 0);
+    int s1 = h.state == ST_SETTINGS && game_in_progress(&h);
+    feed(&h, "", IN_ESC, 0);
+    int s2 = h.state == ST_PAUSE;
+    return a && b && c && c2 && d && e && f && k && l && l2 && m && n && o && p && q2 && r && s1 && s2;
+}
+
 int main(void) {
     int n = 30, careful = 0, careless = 0;
     for (unsigned s = 1; s <= (unsigned)n; s++) careful += run(s, 1, 30 * 900, s <= 12);
@@ -698,5 +752,6 @@ int main(void) {
     int chal_ok = test_challenge();
     int story_ok = test_story();
     int retreat_ok = test_retreat_clears();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && ja_ok && ja2_ok && feat_ok && medic_ok && chal_ok && story_ok && retreat_ok) ? 0 : 1;
+    int snd2_ok = test_settings();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && ja_ok && ja2_ok && feat_ok && medic_ok && chal_ok && story_ok && retreat_ok && snd2_ok) ? 0 : 1;
 }

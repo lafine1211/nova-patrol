@@ -139,11 +139,11 @@ unsigned pf_ms(void) {
 }
 
 /* 効果音: PipeWire の pw-play で鳴らし、なければ aplay。音声ファイルは /usr/share/nova-patrol/sounds */
-void pf_sound(const char *name) {
+void pf_sound(const char *name, int pct) {
     static unsigned last_ms;
     static char last_name[32];
     unsigned now = pf_ms();
-    if (!name[0] || (now - last_ms < 60 && strcmp(name, last_name) == 0)) return;   /* 同じ音を立て続けに起動しない */
+    if (!name[0] || pct <= 0 || (now - last_ms < 60 && strcmp(name, last_name) == 0)) return;   /* 同じ音を立て続けに起動しない */
     last_ms = now;
     snprintf(last_name, sizeof last_name, "%s", name);
     const char *dir = getenv("NOVA_SOUND_DIR");
@@ -159,17 +159,21 @@ void pf_sound(const char *name) {
         snprintf(rt, sizeof rt, "/run/user/%d", (int)getuid());
         setenv("XDG_RUNTIME_DIR", rt, 0);
     }
-    execlp("pw-play", "pw-play", "--volume=0.7", path, (char *)0);
+    char vol[24];
+    snprintf(vol, sizeof vol, "--volume=%.2f", pct / 100.0);
+    execlp("pw-play", "pw-play", vol, path, (char *)0);
     execlp("aplay", "aplay", "-q", path, (char *)0);
     _exit(127);
 }
 
 /* 音楽: PipeWire の pw-play を、親が生きている間くり返す。pw-play がなければ鳴らさない(効果音と取り合わないため) */
-void pf_music(const char *name) {
-    if (strcmp(name, music_cur) == 0) return;
+void pf_music(const char *name, int pct) {
+    char key[48];
+    snprintf(key, sizeof key, "%s@%d", pct > 0 ? name : "", pct);   /* 曲か音量が変わったら、鳴らし直す */
+    if (strcmp(key, music_cur) == 0) return;
     music_stop();
-    snprintf(music_cur, sizeof music_cur, "%s", name);
-    if (!name[0] || access("/usr/bin/pw-play", X_OK) != 0) return;
+    snprintf(music_cur, sizeof music_cur, "%s", key);
+    if (!name[0] || pct <= 0 || access("/usr/bin/pw-play", X_OK) != 0) return;
     const char *dir = getenv("NOVA_SOUND_DIR");
     char path[256];
     snprintf(path, sizeof path, "%s/%s.wav", dir ? dir : "/usr/share/nova-patrol/sounds", name);
@@ -185,7 +189,9 @@ void pf_music(const char *name) {
             snprintf(rt, sizeof rt, "/run/user/%d", (int)getuid());
             setenv("XDG_RUNTIME_DIR", rt, 0);
         }
-        execl("/bin/sh", "sh", "-c", "while kill -0 $PPID 2>/dev/null; do pw-play --volume=0.35 \"$0\" || sleep 5; done", path, (char *)0);
+        char vol[16];
+        snprintf(vol, sizeof vol, "%.2f", pct / 100.0);
+        execl("/bin/sh", "sh", "-c", "while kill -0 $PPID 2>/dev/null; do pw-play --volume=\"$1\" \"$0\" || sleep 5; done", path, vol, (char *)0);
         _exit(127);
     }
     setpgid(pid, pid);

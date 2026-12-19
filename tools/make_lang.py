@@ -18,7 +18,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 LIT = r'"(?:[^"\\\n]|\\.)*"'
-ARRAYS = ["MEDAL_NAME", "N", "TXT", "E", "EV_TEXT", "TUT_TEXT", "UP_NAME", "UP_DESC", "MN", "ITEMS", "lab_map", "lab_ev", "TAG"]
+ARRAYS = ["MEDAL_NAME", "N", "TXT", "E", "EV_TEXT", "TUT_TEXT", "UP_NAME", "UP_DESC", "MN", "SET_NAME", "ITEMS", "lab_map", "lab_ev", "TAG"]
 
 
 def unescape(lit):

@@ -70,11 +70,11 @@ void pf_sleep_ms(unsigned ms) { SDL_Delay(ms); }
 unsigned pf_ms(void) { return SDL_GetTicks(); }
 
 /* 効果音(試遊用): macOS は afplay、ほかは aplay。ファイルは assets/sounds(NOVA_SOUND_DIR で変更) */
-void pf_sound(const char *name) {
+void pf_sound(const char *name, int pct) {
     static unsigned last_ms;
     static char last_name[32];
     unsigned now = SDL_GetTicks();
-    if (!name[0] || (now - last_ms < 60 && strcmp(name, last_name) == 0)) return;
+    if (!name[0] || pct <= 0 || (now - last_ms < 60 && strcmp(name, last_name) == 0)) return;
     last_ms = now;
     snprintf(last_name, sizeof last_name, "%s", name);
     const char *dir = getenv("NOVA_SOUND_DIR");
@@ -86,7 +86,9 @@ void pf_sound(const char *name) {
     }
     if (fork() != 0) return;
 #ifdef __APPLE__
-    execlp("afplay", "afplay", "-v", "0.6", path, (char *)0);
+    char vol[16];
+    snprintf(vol, sizeof vol, "%.2f", pct / 100.0);
+    execlp("afplay", "afplay", "-v", vol, path, (char *)0);
 #else
     execlp("aplay", "aplay", "-q", path, (char *)0);
 #endif
@@ -97,12 +99,14 @@ void pf_sound(const char *name) {
 static pid_t music_pid;
 static char music_cur[32];
 
-void pf_music(const char *name) {
-    if (strcmp(name, music_cur) == 0) return;
+void pf_music(const char *name, int pct) {
+    char key[48];
+    snprintf(key, sizeof key, "%s@%d", pct > 0 ? name : "", pct);
+    if (strcmp(key, music_cur) == 0) return;
     if (music_pid > 0) kill(-music_pid, SIGTERM);
     music_pid = 0;
-    snprintf(music_cur, sizeof music_cur, "%s", name);
-    if (!name[0]) return;
+    snprintf(music_cur, sizeof music_cur, "%s", key);
+    if (!name[0] || pct <= 0) return;
     const char *dir = getenv("NOVA_SOUND_DIR");
     char path[256];
     snprintf(path, sizeof path, "%s/%s.wav", dir ? dir : "assets/music", name);
@@ -112,7 +116,9 @@ void pf_music(const char *name) {
     if (pid == 0) {
         setpgid(0, 0);
 #ifdef __APPLE__
-        execl("/bin/sh", "sh", "-c", "while kill -0 $PPID 2>/dev/null; do afplay -v 0.3 \"$0\" || sleep 5; done", path, (char *)0);
+        char vol[16];
+        snprintf(vol, sizeof vol, "%.2f", pct / 100.0);
+        execl("/bin/sh", "sh", "-c", "while kill -0 $PPID 2>/dev/null; do afplay -v \"$1\" \"$0\" || sleep 5; done", path, vol, (char *)0);
 #else
         execl("/bin/sh", "sh", "-c", "while kill -0 $PPID 2>/dev/null; do aplay -q \"$0\" || sleep 5; done", path, (char *)0);
 #endif
