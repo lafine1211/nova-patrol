@@ -1,7 +1,7 @@
 {
   "app_name": "Nova Patrol",
   "package_name": "nova-patrol",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turn-based command-style 3D space patrol game for CardputerZero",
   "store": {
     "summary": "Plan a route, then fight raiders in 3D by typing commands. No reflexes needed.",
