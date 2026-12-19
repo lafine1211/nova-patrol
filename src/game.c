@@ -800,10 +800,12 @@ static void step_sel(Game *g, int dir) {
     }
 }
 
-#define TOR_FLY 16   /* 魚雷が飛んでいる間の tick 数 */
+#define TOR_FLY 16   /* 魚雷が的に届くまでの tick 数 */
+#define TOR_PAST 10   /* 外れた魚雷が、的を過ぎてから消えるまでの tick 数 */
 
 /* 魚雷が着く: 爆発、効果音、知らせの文は、ここで出す */
 static void tor_land(Game *g) {
+    int left = g->tor_t;
     g->tor_t = 0;
     g->beam_x = g->tor_sx; g->beam_y = g->tor_sy;
     if (g->tor_hit) {
@@ -816,7 +818,7 @@ static void tor_land(Game *g) {
             burst(g, g->tor_to, g->tor_heavy ? 60 : 30, RGB(255, 220, 90), RGB(255, 90, 40));
         } else { sfx(g, SFX_HIT); burst(g, g->tor_to, 6, RGB(255, 255, 160), RGB(255, 160, 60)); }
         say(g, g->tor_msg, 90);
-    } else say(g, T("TORPEDO MISSED"), 70);
+    } else if (left > TOR_PAST) say(g, T("TORPEDO MISSED"), 70);   /* 外れは、的を過ぎた時に知らせ済み */
     g->tor_ghost.alive = 0;
 }
 
@@ -863,7 +865,7 @@ static void tor_miss(Game *g, int idx) {
     Cam c = make_cam(g);
     float sx, sy;
     int vis = project(to_cam(&c, g->en[idx].p), &sx, &sy);
-    g->tor_t = TOR_FLY; g->tor_hit = 0; g->tor_idx = idx; g->tor_kill = 0; g->tor_heavy = 0;
+    g->tor_t = TOR_FLY + TOR_PAST; g->tor_hit = 0; g->tor_idx = idx; g->tor_kill = 0; g->tor_heavy = 0;
     g->tor_sx = (vis ? sx : CX) + ((idx & 1) ? 34 : -34); g->tor_sy = (vis ? sy : 40) - 8;
     g->tor_ghost.alive = 0;
 }
@@ -1063,7 +1065,10 @@ static void battle_tick(Game *g, const Input *in) {
     g->base_spin += 0.01f;
     if (g->msg_t > 0) g->msg_t--;
     if (g->beam_t > 0) g->beam_t--;
-    if (g->tor_t > 0 && --g->tor_t <= 0) tor_land(g);
+    if (g->tor_t > 0) {
+        if (--g->tor_t <= 0) tor_land(g);
+        else if (!g->tor_hit && g->tor_t == TOR_PAST) say(g, T("TORPEDO MISSED"), 70);   /* 的の横を過ぎたところ */
+    }
     if (g->boss_t > 0) g->boss_t--;
     for (int i = 0; i < MAX_EN; i++) {
         Enemy *e = &g->en[i];
@@ -1866,7 +1871,7 @@ static void hud(const Game *g, Frame *f) {
         }
     }
     if (g->tor_t > 0) {   /* 飛んでいく魚雷: 手前から的へ、遠ざかるので小さくなる */
-        float k = (float)(TOR_FLY - g->tor_t) / (float)TOR_FLY;
+        float k = (float)(TOR_FLY + (g->tor_hit ? 0 : TOR_PAST) - g->tor_t) / (float)TOR_FLY;   /* 外れは 1 を超えて飛び続ける */
         for (int s = 6; s >= 0; s--) {   /* 尾 */
             float kk = k - s * 0.035f;
             if (kk < 0) break;
