@@ -89,6 +89,8 @@ typedef struct {
     V3 pos; float yaw, pitch;
     int shield, hull, last_hit, fire_cd, beam_t, kills, warp_t, win_t;
     float beam_x, beam_y;
+    int tor_t, tor_hit, tor_idx, tor_kill, tor_heavy;   /* 飛んでいる魚雷(見た目だけ。当たりは撃った時に決まる) */
+    float tor_sx, tor_sy; V3 tor_to; Enemy tor_ghost; char tor_msg[160];
     Enemy en[MAX_EN];
     Bolt bolt[MAX_BOLT];
     Part part[MAX_PART];

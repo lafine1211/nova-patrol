@@ -466,6 +466,7 @@ static void start_battle(Game *g, int idx) {
     g->pcol = (idx * 7 + 3) % 3;
     g->pos = v3(0, 0, 0);
     g->yaw = 0; g->pitch = 0;
+    g->tor_t = 0; g->tor_ghost.alive = 0;
     memset(g->en, 0, sizeof g->en);
     memset(g->bolt, 0, sizeof g->bolt);
     memset(g->part, 0, sizeof g->part);
@@ -764,6 +765,7 @@ static void save_battle(Game *g) {
         if (g->en[i].alive) { n++; h += g->en[i].heavy; }
     g->gal_n[g->cur] = (unsigned char)n;
     g->gal_heavy[g->cur] = h ? 1 : 0;
+    g->tor_t = 0; g->tor_ghost.alive = 0;
     memset(g->en, 0, sizeof g->en);   /* 離れた戦闘の敵艦や弾が、次のワープの画面に残らないように */
     memset(g->bolt, 0, sizeof g->bolt);
 }
@@ -798,24 +800,72 @@ static void step_sel(Game *g, int dir) {
     }
 }
 
+#define TOR_FLY 16   /* 魚雷が飛んでいる間の tick 数 */
+
+/* 魚雷が着く: 爆発、効果音、知らせの文は、ここで出す */
+static void tor_land(Game *g) {
+    g->tor_t = 0;
+    g->beam_x = g->tor_sx; g->beam_y = g->tor_sy;
+    if (g->tor_hit) {
+        g->beam_t = 12; g->beam_kind = 1;
+        if (g->en[g->tor_idx].alive) g->en[g->tor_idx].flash = 6;
+        if (g->tor_kill) {
+            sfx(g, SFX_EXPLODE);
+            if (g->tor_heavy) { g->boss_t = 100; vox(g, VOX_WARBIRD, 1); }
+            else vox(g, VOX_DESTROYED, 0);
+            burst(g, g->tor_to, g->tor_heavy ? 60 : 30, RGB(255, 220, 90), RGB(255, 90, 40));
+        } else { sfx(g, SFX_HIT); burst(g, g->tor_to, 6, RGB(255, 255, 160), RGB(255, 160, 60)); }
+        say(g, g->tor_msg, 90);
+    } else say(g, T("TORPEDO MISSED"), 70);
+    g->tor_ghost.alive = 0;
+}
+
 static void apply_hit(Game *g, int idx, int dmg, int kind) {
     Enemy *e = &g->en[idx];
-    e->hp -= dmg; e->flash = 6;
+    if (g->tor_t > 0) tor_land(g);   /* 前の魚雷が飛んでいるなら、先に着かせる */
+    e->hp -= dmg;
     Cam c = make_cam(g);
     float sx, sy;
-    if (project(to_cam(&c, e->p), &sx, &sy)) { g->beam_x = sx; g->beam_y = sy; }
-    g->beam_t = 12; g->beam_kind = kind;
-    burst(g, e->p, 6, RGB(255, 255, 160), RGB(255, 160, 60));
+    int vis = project(to_cam(&c, e->p), &sx, &sy);
     char m[160];
     if (e->hp <= 0) {
-        e->alive = 0; g->kills++;
+        g->kills++;
+        snprintf(m, sizeof m, e->heavy ? T("WARBIRD %d DESTROYED") : T("RAIDER %d DESTROYED"), idx + 1);
+        if (e->heavy) g->boss_kills++;
+    } else snprintf(m, sizeof m, T("HIT %d FOR %d. HP LEFT %d"), idx + 1, dmg, e->hp);
+    if (kind == 1) {   /* 魚雷: 勝敗は決まるが、画面の上では飛んでから着く */
+        g->tor_t = TOR_FLY; g->tor_hit = 1; g->tor_idx = idx;
+        g->tor_kill = e->hp <= 0; g->tor_heavy = e->heavy;
+        g->tor_to = e->p; g->tor_sx = vis ? sx : CX; g->tor_sy = vis ? sy : 40;
+        snprintf(g->tor_msg, sizeof g->tor_msg, "%s", m);
+        g->tor_ghost = *e;   /* 倒した敵は、着くまで描いておく */
+        g->tor_ghost.alive = g->tor_kill;
+        if (g->tor_kill) e->alive = 0;
+        return;
+    }
+    e->flash = 6;
+    if (vis) { g->beam_x = sx; g->beam_y = sy; }
+    g->beam_t = 12; g->beam_kind = kind;
+    burst(g, e->p, 6, RGB(255, 255, 160), RGB(255, 160, 60));
+    if (e->hp <= 0) {
+        e->alive = 0;
         sfx(g, SFX_EXPLODE);
-        if (e->heavy) { g->boss_t = 100; g->boss_kills++; vox(g, VOX_WARBIRD, 1); }
+        if (e->heavy) { g->boss_t = 100; vox(g, VOX_WARBIRD, 1); }
         else vox(g, VOX_DESTROYED, 0);
         burst(g, e->p, e->heavy ? 60 : 30, RGB(255, 220, 90), RGB(255, 90, 40));
-        snprintf(m, sizeof m, e->heavy ? T("WARBIRD %d DESTROYED") : T("RAIDER %d DESTROYED"), idx + 1);
-    } else { sfx(g, SFX_HIT); snprintf(m, sizeof m, T("HIT %d FOR %d. HP LEFT %d"), idx + 1, dmg, e->hp); }
+    } else sfx(g, SFX_HIT);
     say(g, m, 90);
+}
+
+/* 魚雷が外れたとき: 的の横を飛び過ぎる */
+static void tor_miss(Game *g, int idx) {
+    if (g->tor_t > 0) tor_land(g);
+    Cam c = make_cam(g);
+    float sx, sy;
+    int vis = project(to_cam(&c, g->en[idx].p), &sx, &sy);
+    g->tor_t = TOR_FLY; g->tor_hit = 0; g->tor_idx = idx; g->tor_kill = 0; g->tor_heavy = 0;
+    g->tor_sx = (vis ? sx : CX) + ((idx & 1) ? 34 : -34); g->tor_sy = (vis ? sy : 40) - 8;
+    g->tor_ghost.alive = 0;
 }
 
 /* force: -1 なら通常の命中判定、0 なら必ず外れ、1 なら必ず当たる(狙い撃ち) */
@@ -981,7 +1031,7 @@ static void exec_command(Game *g, const char *line) {
         vox(g, VOX_TORPEDO, 0);
         int tp = (g->en[t].rng <= 60 ? 90 : 70) - (cur_feat(g) == FT_ASTEROID ? game_tune.ast_torp_pen : 0);
         if ((int)(rnd(g) % 100) < tp) apply_hit(g, t, 60, 1);
-        else say(g, T("TORPEDO MISSED"), 70);
+        else tor_miss(g, t);
         if (game_enemies_left(g)) enemy_phase(g);
     } else if (!strncmp(c, "SHD", 3)) {
         int add_s = a1 > 0 ? a1 : 20;
@@ -1013,6 +1063,7 @@ static void battle_tick(Game *g, const Input *in) {
     g->base_spin += 0.01f;
     if (g->msg_t > 0) g->msg_t--;
     if (g->beam_t > 0) g->beam_t--;
+    if (g->tor_t > 0 && --g->tor_t <= 0) tor_land(g);
     if (g->boss_t > 0) g->boss_t--;
     for (int i = 0; i < MAX_EN; i++) {
         Enemy *e = &g->en[i];
@@ -1753,6 +1804,7 @@ static void draw_world(const Game *g, Frame *f, float streak) {
         if (!e->alive) continue;
         draw_warship(f, &cam, e);
     }
+    if (g->tor_t > 0 && g->tor_ghost.alive) draw_warship(f, &cam, &g->tor_ghost);   /* 魚雷が届くまで、倒した敵も描く */
     for (int b = 0; b < MAX_BOLT; b++) {
         if (g->bolt[b].life <= 0) continue;
         V3 c = to_cam(&cam, g->bolt[b].p);
@@ -1813,16 +1865,29 @@ static void hud(const Game *g, Frame *f) {
             gfx_rect(f, x + h - 3, y + h, 4, 1, rc); gfx_rect(f, x + h, y + h - 3, 1, 4, rc);
         }
     }
+    if (g->tor_t > 0) {   /* 飛んでいく魚雷: 手前から的へ、遠ざかるので小さくなる */
+        float k = (float)(TOR_FLY - g->tor_t) / (float)TOR_FLY;
+        for (int s = 6; s >= 0; s--) {   /* 尾 */
+            float kk = k - s * 0.035f;
+            if (kk < 0) break;
+            int x = (int)(CX + (g->tor_sx - CX) * kk), y = (int)(VIEW_H + (g->tor_sy - VIEW_H) * kk);
+            int r = (int)(4.0f - 3.0f * kk) - (s > 3 ? 1 : 0);
+            if (r < 1) r = 1;
+            if (s == 0) { gfx_rect(f, x - r - 1, y - r - 1, 2 * r + 3, 2 * r + 3, RGB(255, 120, 40)); gfx_rect(f, x - r, y - r, 2 * r + 1, 2 * r + 1, RGB(255, 255, 220)); }
+            else gfx_rect(f, x - r / 2, y - r / 2, r + 1, r + 1, s > 3 ? RGB(150, 70, 30) : RGB(255, 150, 60));
+        }
+    }
     if (g->beam_t > 0) {
         float bx = g->beam_x, by = g->beam_y;
-        int tor = g->beam_kind == 1;
-        for (int i = 0; i < 24; i++) {
-            float k = i / 23.0f;
-            int x = (int)(CX + (bx - CX) * k), y = (int)(VIEW_H + (by - VIEW_H) * k);
-            if (tor) { gfx_rect(f, x - 2, y - 1, 5, 4, RGB(255, 140, 50)); gfx_rect(f, x - 1, y, 3, 2, RGB(255, 255, 220)); }
-            else gfx_rect(f, x - 1, y, 3, 2, RGB(255, 250, 160));
+        if (g->beam_kind != 1) {   /* フェイザー: 一瞬で届く光の筋 */
+            for (int i = 0; i < 24; i++) {
+                float k = i / 23.0f;
+                int x = (int)(CX + (bx - CX) * k), y = (int)(VIEW_H + (by - VIEW_H) * k);
+                gfx_rect(f, x - 1, y, 3, 2, RGB(255, 250, 160));
+            }
         }
-        gfx_rect(f, (int)bx - 3, (int)by - 3, 7, 7, RGB(255, 255, 255));
+        int r = g->beam_kind == 1 ? 3 + (12 - g->beam_t) / 3 : 3;   /* 魚雷は、着いたところで広がる */
+        gfx_rect(f, (int)bx - r, (int)by - r, 2 * r + 1, 2 * r + 1, g->beam_kind == 1 && g->beam_t < 6 ? RGB(255, 190, 90) : RGB(255, 255, 255));
     }
     /* 左: 状況 */
     snprintf(buf, sizeof buf, T("SECTOR %c%d  TURN %d"), 'A' + g->cur % GN, g->cur / GN + 1, g->turn);
