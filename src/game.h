@@ -141,6 +141,7 @@ void game_new(Game *g);                   /* 新しい銀河で始める(銀河�
 void game_update(Game *g, const Input *in);
 void game_render(const Game *g, Frame *f);
 int game_wants_quit(const Game *g);
+int game_daily_id(int ymd);   /* その日の「毎日の銀河」の番号(試験用に公開) */
 int game_sfx_vol(const Game *g, int id);   /* 効果音・音声の音量(0〜100。鳴らさないなら 0) */
 int game_music_vol(const Game *g);           /* 曲の音量(0〜70) */
 int game_take_sfx(Game *g);                 /* 鳴らす音の ID を 1 つ取り出す(なければ 0) */

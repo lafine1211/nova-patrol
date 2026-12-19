@@ -176,7 +176,13 @@ void game_record_set(Game *g, const int *v) {
 }
 void game_set_today(Game *g, int ymd) { g->today = ymd; }
 /* 毎日の銀河の番号。同じ日は、誰が遊んでも同じ */
-static int daily_id(int ymd) { return 1 + (int)(((unsigned)ymd * 2654435761u) >> 9) % 9999; }
+int game_daily_id(int ymd);
+static int daily_id(int ymd) { return game_daily_id(ymd); }
+int game_daily_id(int ymd) {
+    unsigned h = (unsigned)ymd;   /* 日付の並びの規則性を崩すため、MurmurHash3 の最終混ぜを通す */
+    h ^= h >> 16; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
+    return 1 + (int)(h % 9999u);
+}
 /* いま、それぞれの勲章を狙える状態か(終了時の条件を、途中の値で見たもの) */
 static int medal_mask(const Game *g) {
     return (g->days >= 10 ? MD_SWIFT : 0) | (g->wrecks == 0 ? MD_UNBROKEN : 0) |

@@ -653,6 +653,19 @@ static int test_retreat_clears(void) {
 }
 
 /* 設定: 言語と、BGM / SE / VOICE ごとの ON/OFF と音量。保存して、読み戻せる */
+/* 毎日の銀河の番号: 1 年のうちに、同じ番号になる日の組が、でたらめに選んだ場合(約 6.6 組)から大きく外れない */
+static int test_daily_spread(void) {
+    static Game g;
+    game_init(&g, 3);
+    int cnt[10000]; memset(cnt, 0, sizeof cnt);
+    int mdays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    for (int m = 0; m < 12; m++) for (int d = 1; d <= mdays[m]; d++) cnt[game_daily_id(2027 * 10000 + (m + 1) * 100 + d)]++;
+    int pairs = 0, lo = 10000, hi = 0;
+    for (int i = 1; i <= 9999; i++) { pairs += cnt[i] * (cnt[i] - 1) / 2; }
+    (void)lo; (void)hi;
+    return pairs <= 14;
+}
+
 static int test_settings(void) {
     static Game g, h;
     game_init(&g, 11); g.lang = LANG_EN;
@@ -753,5 +766,6 @@ int main(void) {
     int story_ok = test_story();
     int retreat_ok = test_retreat_clears();
     int snd2_ok = test_settings();
-    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && ja_ok && ja2_ok && feat_ok && medic_ok && chal_ok && story_ok && retreat_ok && snd2_ok) ? 0 : 1;
+    int daily_ok = test_daily_spread();
+    return (careful >= n * 4 / 10 && steps_ok && !idle && demo_ok && tut_ok && menu_ok && snd_ok && lvl_ok && refit_ok && scan_ok && striker_ok && save_ok && stats_ok && ja_ok && ja2_ok && feat_ok && medic_ok && chal_ok && story_ok && retreat_ok && snd2_ok && daily_ok) ? 0 : 1;
 }
