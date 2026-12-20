@@ -8,7 +8,8 @@
 #define MAX_EN 8
 #define MAX_BOLT 24
 #define MAX_PART 120
-#define N_STARS 140
+#define N_STARS_BASE 140
+#define N_STARS 520
 #define GN 6              /* 銀河は GN x GN の宙域 */
 #define MAX_ENERGY 300
 #define MAX_TORPS 8

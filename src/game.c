@@ -268,6 +268,12 @@ static unsigned rnd(Game *g) {
     return (g->rng >> 16) & 0x7fff;
 }
 static float frnd(Game *g) { return (float)rnd(g) / 32767.0f; }  /* 0..1 */
+/* 整数のハッシュ(MurmurHash3 の最終段): 星の位置を、かたよりなく散らす */
+static unsigned hash32(unsigned h) {
+    h ^= h >> 16; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
+    return h;
+}
+
 static float frs(Game *g) { return frnd(g) * 2 - 1; }            /* -1..1 */
 
 /* ワールド座標 → カメラ座標(x 右, y 上, z 前) */
@@ -716,7 +722,11 @@ void game_init(Game *g, unsigned seed) {
     g->rng = seed ? seed : 1;
     g->state = ST_TITLE;
     g->speed = 2; g->assist = 1; g->hull = 100;
-    for (int i = 0; i < N_STARS; i++) g->star[i] = norm(v3(frs(g), frs(g), frs(g)));
+    for (int i = 0; i < N_STARS_BASE; i++) g->star[i] = norm(v3(frs(g), frs(g), frs(g)));   /* 銀河の乱数の流れを変えないため、最初の分だけ乱数から */
+    for (int i = N_STARS_BASE; i < N_STARS; i++) {   /* 増やした分は、ハッシュで決める(銀河の配置に影響しない) */
+        unsigned a = hash32((unsigned)i * 3u + 5u), b = hash32((unsigned)i * 3u + 6u), c = hash32((unsigned)i * 3u + 7u);
+        g->star[i] = norm(v3((float)(a & 0xffffu) / 32768.0f - 1.0f, (float)(b & 0xffffu) / 32768.0f - 1.0f, (float)(c & 0xffffu) / 32768.0f - 1.0f));
+    }
     g->planet_dir = forward(0.8f, 0.12f);
     g->planet_r = 150;
 }
@@ -1842,12 +1852,6 @@ static void buttons(const Game *g, Frame *f) {
         gfx_text_center(f, num[i], cx[i], 155, 1, RGB(255, 190, 90));
         gfx_rect(f, cx[i], 165, 1, 4, RGB(90, 110, 160));
     }
-}
-
-/* 整数のハッシュ(MurmurHash3 の最終段): 星の位置を、かたよりなく散らす */
-static unsigned hash32(unsigned h) {
-    h ^= h >> 16; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
-    return h;
 }
 
 /* ワープの放射線: 画面の中心から、全方向へ等しく伸びる線。縦横の比に合わせた楕円で、四隅まで届く */
