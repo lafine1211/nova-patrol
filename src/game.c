@@ -529,8 +529,8 @@ static void start_battle(Game *g, int idx) {
     sfx(g, SFX_ALERT);
     vox(g, g->ambush ? VOX_AMBUSH : VOX_RED_ALERT, 1);
     char m[160];
-    if (heavy) snprintf(m, sizeof m, T("WARBIRD AHEAD. TYPE HELP"));
-    else snprintf(m, sizeof m, T("%d RAIDER%s AHEAD. TYPE HELP"), n, (n > 1 && lang_get() != LANG_JA) ? "S" : "");
+    if (heavy) snprintf(m, sizeof m, T("WARBIRD AHEAD"));
+    else snprintf(m, sizeof m, T("%d RAIDER%s AHEAD"), n, (n > 1 && lang_get() != LANG_JA) ? "S" : "");
     say(g, m, 150);
     if (g->ambush) {   /* 調べていない宙域への突入や罠: 敵が先に撃つ */
         g->ambush = 0;
@@ -1548,7 +1548,11 @@ static void update_core(Game *g, const Input *in) {
                 }
             }
             if (ch == 'U') {   /* 基地での艦の強化 */
-                if (!g->gal_base[g->gy * GN + g->gx]) { sfx(g, SFX_ERROR); say(g, T("UPGRADES NEED A STARBASE"), 80); }
+                if (!g->gal_base[g->gy * GN + g->gx]) {
+                    sfx(g, SFX_ERROR);
+                    /* カーソルが基地の上にあるときは、自艦がまだ着いていないことを伝える */
+                    say(g, g->gal_base[g->cy * GN + g->cx] ? T("WARP TO THE STARBASE FIRST") : T("UPGRADES NEED A STARBASE"), 80);
+                }
                 else if (g->upg == UP_ALL) { sfx(g, SFX_ERROR); say(g, T("ALL UPGRADES INSTALLED"), 80); }
                 else if (refit_stock_here(g) < game_tune.upg_stock) { sfx(g, SFX_ERROR); say(g, T("NOT ENOUGH STOCK"), 80); }
                 else { g->state = ST_REFIT; sfx(g, SFX_SELECT); }
@@ -1829,15 +1833,49 @@ static void buttons(const Game *g, Frame *f) {
         int on = 0;
         if (!map) on = (i == 4 && game_enemies_left(g) == 0) || (i == 1 && g->torps == 0 && 0);
         uint16_t bg = on ? RGB(40, 90, 70) : RGB(28, 34, 54);
-        gfx_rect(f, cx[i] - 11, 142, 22, 22, bg);
-        gfx_frame_rect(f, cx[i] - 11, 142, 22, 22, on ? RGB(120, 255, 190) : RGB(90, 110, 160));
-        gfx_text_center(f, (lab == lab_play) ? lab[i] : T(lab[i]), cx[i], 146, 1, RGB(240, 240, 255));
+        const char *lb = (lab == lab_play) ? lab[i] : T(lab[i]);
+        int bw = gfx_text_width(lb, 1) + 4;   /* 「いいえ」など、ラベルが広いときは枠も広げる */
+        if (bw < 22) bw = 22;
+        gfx_rect(f, cx[i] - bw / 2, 142, bw, 22, bg);
+        gfx_frame_rect(f, cx[i] - bw / 2, 142, bw, 22, on ? RGB(120, 255, 190) : RGB(90, 110, 160));
+        gfx_text_center(f, lb, cx[i], 146, 1, RGB(240, 240, 255));
         gfx_text_center(f, num[i], cx[i], 155, 1, RGB(255, 190, 90));
         gfx_rect(f, cx[i], 165, 1, 4, RGB(90, 110, 160));
     }
 }
 
+/* 整数のハッシュ(MurmurHash3 の最終段): 星の位置を、かたよりなく散らす */
+static unsigned hash32(unsigned h) {
+    h ^= h >> 16; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
+    return h;
+}
+
+/* ワープの放射線: 画面の中心から、全方向へ等しく伸びる線。縦横の比に合わせた楕円で、四隅まで届く */
+static void warp_streaks(Frame *f, float streak) {
+    const int n = 150;
+    for (int i = 0; i < n; i++) {
+        unsigned h1 = hash32((unsigned)i * 2u + 1u), h2 = hash32((unsigned)i * 2u + 2u), h3 = hash32((unsigned)i + 977u);
+        float ang = (float)(h1 & 0xffffu) / 65536.0f * 6.2831853f;
+        float u = (float)(h2 & 0xffffu) / 65536.0f;
+        float spd = 0.6f + (float)(h3 & 0xffu) / 255.0f * 0.8f;
+        float r = u + streak * 0.07f * spd;
+        r -= floorf(r);                    /* 外へ出たら、中心から出直す */
+        float len = r * (0.05f + streak * 0.04f);
+        float ca = cosf(ang), sa = sinf(ang);
+        int bright = 90 + (int)(r * 165.0f);
+        if (bright > 255) bright = 255;
+        uint16_t col = RGB(bright, bright, bright < 215 ? bright + 40 : 255);
+        for (int k = 0; k < 8; k++) {
+            float rr = r - len * (float)k / 7.0f;
+            if (rr < 0.02f) break;
+            int x = (int)(CX + ca * rr * (SCR_W / 2 + 40)), y = (int)(CY + sa * rr * (VIEW_H / 2 + 20));
+            if (x >= 0 && x < SCR_W && y >= 0 && y < VIEW_H) gfx_pixel(f, x, y, col);
+        }
+    }
+}
+
 static void stars(const Game *g, Frame *f, const Cam *cam, float streak) {
+    if (streak > 0) { warp_streaks(f, streak); return; }
     for (int i = 0; i < N_STARS; i++) {
         V3 d = g->star[i];
         float x1 = d.x * cam->cy - d.z * cam->sy;
@@ -2147,9 +2185,10 @@ static void bar2(Frame *f, int x, int y, int w, int v, int vmax, uint16_t col, c
 
 static void render_map(const Game *g, Frame *f) {
     gfx_clear(f, RGB(3, 5, 14));
-    for (int i = 0; i < 40; i++) {   /* 背景の星 */
-        unsigned h = (unsigned)i * 2654435761u;
-        gfx_pixel(f, (int)(h % SCR_W), (int)((h >> 9) % VIEW_H), RGB(70, 80, 120));
+    for (int i = 0; i < 70; i++) {   /* 背景の星: x と y を別のハッシュで決めて、画面全体に散らす */
+        unsigned hx = hash32((unsigned)i * 2u + 11u), hy = hash32((unsigned)i * 2u + 12u);
+        int br = 55 + (int)(hx >> 24) % 60;
+        gfx_pixel(f, (int)(hx % SCR_W), (int)(hy % VIEW_H), RGB(br, br + 10, br + 50));
     }
     const int ox = 16, oy = 12, cs = 21;
     for (int x = 0; x < GN; x++) {

@@ -295,8 +295,15 @@ static int test_refit(void) {
     g.upg = UP_TORP; g.torps = 0; g.gal_stock[here] = 3; g.energy = 10;
     feed(&g, "", IN_OK, 0);            /* 基地で Enter: 補給 */
     int d = g.torps == MAX_TORPS + 4;  /* 魚雷架の強化で 12 本まで */
-    printf("refit: %s\n", a && b && c && d ? "ok" : "NG");
-    return a && b && c && d;
+    /* カーソルだけが基地の上にあるとき: 強化は開かず、先にワープするよう伝える */
+    int e = 0;
+    { static Game h; game_init(&h, 31); game_new(&h);
+      int bi = h.gy * GN + h.gx, ni = -1;      /* 出発点は基地。基地でない宙域に自艦を置く */
+      for (int i = 0; i < GN * GN; i++) if (!h.gal_base[i]) { ni = i; break; }
+      if (ni >= 0) { h.gx = ni % GN; h.gy = ni / GN; h.cx = bi % GN; h.cy = bi / GN; feed(&h, "U", 0, 1);
+          e = h.state == ST_MAP && (strstr(h.msg, "WARP TO THE STARBASE") || strstr(h.msg, "先に基地へワープ")); } }
+    printf("refit: %s\n", a && b && c && d && e ? "ok" : "NG");
+    return a && b && c && d && e;
 }
 
 static int test_long_scan(void) {
