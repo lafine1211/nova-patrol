@@ -27,8 +27,12 @@ Tune game_tune = {
 #define FOCAL 150.0f
 #define CX 160
 
-/* 難易度: 期限と、敵の弾の威力に足し引きする(NORMAL が調整表のとおり) */
+/* 難易度: 期限、敵の弾の威力、基地の数、敵の体力、基地の包囲と増援に差をつける */
 static const int LV_DAYS[LV_COUNT] = {4, 0, -2};
+static const int LV_BASES[LV_COUNT] = {3, 2, 1};            /* 出発点のほかの基地の数 */
+static const int LV_HP_PCT[LV_COUNT] = {100, 115, 120};     /* 敵の体力(%) */
+static const int LV_SIEGE_PLUS[LV_COUNT] = {0, 3, 6};       /* 基地の包囲が起きる確率に足す(%) */
+static const int LV_REINF_MINUS[LV_COUNT] = {0, 1, 2};      /* 増援の間隔から引く(日) */
 static const int LV_RAIDER[LV_COUNT] = {-10, 0, 10};
 static const int LV_HEAVY[LV_COUNT] = {-10, 0, 10};
 static const int LV_CHARGE[LV_COUNT] = {-15, 0, 15};
@@ -40,6 +44,7 @@ static int max_torps(const Game *g) { return MAX_TORPS + ((g->upg & UP_TORP) ? 4
 static int shield_absorb(const Game *g) { return game_tune.shield_absorb_x10 + ((g->upg & UP_SHIELD) ? 5 : 0); }
 static int cost_energy(const Game *g, int d) { return (game_tune.warp_energy * d * ((g->upg & UP_ENGINE) ? 70 : 100) + 99) / 100; }
 
+static int enemy_hp(const Game *g, int base) { return base * LV_HP_PCT[g->lvl] / 100; }
 int game_bonus_pts(void) { return game_tune.bonus_pts; }
 int game_start_days(const Game *g) { return game_tune.days + LV_DAYS[g->lvl]; }
 const char *game_level_name(int lvl) {
@@ -406,7 +411,7 @@ static void spawn_raider(Game *g) {
         if (e->alive) continue;
         memset(e, 0, sizeof *e);
         e->ay = frs(g) * 0.7f; e->ap = frs(g) * 0.1f; e->rng = e->goal = 105;
-        e->hp = e->maxhp = game_tune.raider_hp; e->alive = 1; e->dir = (rnd(g) & 1) ? 1 : -1;
+        e->hp = e->maxhp = enemy_hp(g, game_tune.raider_hp); e->alive = 1; e->dir = (rnd(g) & 1) ? 1 : -1;
         e->var = (g->cur + g->turn) % 3;
         enemy_pos(e, (float)g->tick);
         sfx(g, SFX_ALERT);
@@ -514,7 +519,7 @@ static void start_battle(Game *g, int idx) {
         e->ap = frs(g) * 0.10f;
         e->rng = e->goal = 74 + frnd(g) * 24;
         e->heavy = is_heavy;
-        e->hp = e->maxhp = is_heavy ? game_tune.heavy_hp : game_tune.raider_hp;
+        e->hp = e->maxhp = enemy_hp(g, is_heavy ? game_tune.heavy_hp : game_tune.raider_hp);
         if (g->tut) e->hp = e->maxhp = 120;   /* チュートリアルでは簡単に倒れない */
         e->alive = 1;
         e->dir = (rnd(g) & 1) ? 1 : -1;
@@ -611,8 +616,8 @@ static void day_pass(Game *g, int n) {
                 say(g, m, 160);
                 sfx(g, SFX_HULL_HIT);
             }
-        if (elapsed >= 4 && !siege_count(g) && game_enemies_total(g) > 0 && (int)(rnd(g) % 100) < game_tune.siege_pct) start_siege(g);
-        if (elapsed % game_tune.reinforce_every == 0 && game_enemies_total(g) > 0) reinforce(g);
+        if (elapsed >= 4 && !siege_count(g) && game_enemies_total(g) > 0 && (int)(rnd(g) % 100) < game_tune.siege_pct + LV_SIEGE_PLUS[g->lvl]) start_siege(g);
+        if (elapsed % (game_tune.reinforce_every - LV_REINF_MINUS[g->lvl]) == 0 && game_enemies_total(g) > 0) reinforce(g);
     }
 }
 
@@ -755,12 +760,14 @@ void game_new(Game *g) {
         placed++;
     }
     g->gal_base[start] = 1;
-    for (int placed = 0; placed < 3;) {
+    for (int placed = 0; placed < 3;) {   /* 乱数の流れを変えないため、3 か所は常に決め、難易度で多い分を消す */
         int i = (int)(rnd(g) % (GN * GN));
         if (g->gal_n[i] || g->gal_base[i]) continue;
         g->gal_base[i] = 1;
+        if (placed >= LV_BASES[g->lvl]) g->gal_base[i] = 2;
         placed++;
     }
+    for (int i = 0; i < GN * GN; i++) if (g->gal_base[i] == 2) g->gal_base[i] = 0;
     memset(g->gal_feat, 0, sizeof g->gal_feat); memset(g->gal_fvis, 0, sizeof g->gal_fvis);
     for (int i = 0; i < GN * GN; i++) {   /* 宙域の特徴: 基地と出発点にはない。番号が同じなら、同じ配置 */
         int roll = (int)(rnd(g) % 100), kind = 1 + (int)(rnd(g) % 3);

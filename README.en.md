@@ -60,7 +60,7 @@ Press `R` on the title screen to open the records screen (Enter to go back).
 
 ### Levels, ranks and records
 
-- **Levels**: EASY / NORMAL / HARD. They change the deadline and the enemy damage (34, 30 and 28 days).
+- **Levels**: EASY / NORMAL / HARD. They change the deadline (34, 30 and 28 days), enemy damage, enemy hull, how often bases are besieged and reinforcements arrive, and the number of starbases (4, 3 and 2, including the starting one).
 - A win shows a **rank** (S / A / B / C) and a **score**. The score comes from days left, hull, bases standing, raiders destroyed and bonuses, and drops when you lose a ship.
   Rank thresholds are adjusted per level, so S is possible on every level. Only the score gets a level multiplier (EASY 70%, HARD 130%).
 - **Medals** (five on the result screen; earned ones light up): SWIFT (10 or more days left), UNBROKEN (no ship lost), BASE GUARD (relieve a siege and lose no base), IRON HULL (hull never below 50), FRUGAL (150 or more energy left).
